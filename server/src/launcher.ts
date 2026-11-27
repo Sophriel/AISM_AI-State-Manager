@@ -147,6 +147,7 @@ export function launchSession(opts: LaunchOptions): { sessionKey: string; dir: s
       activeSessionId: null,
       switchedOnce: false,
       task: opts.task,
+      hookTimeoutSec: config.hookTimeoutSec, // settings.json에 쓴 값과 동일 — 파킹 타이머 상한 (G2).
     };
     opts.store.save();
   }

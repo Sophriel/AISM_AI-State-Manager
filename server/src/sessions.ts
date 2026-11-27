@@ -56,6 +56,11 @@ export class Sessions {
     return this.runtimes.get(sessionKey)?.state;
   }
 
+  // parkLimitSec 갱신 (G2 설정 저장 시). 이미 걸린 타이머는 그대로 — 이후 파킹부터 적용.
+  setParkLimit(sec: number): void {
+    this.parkLimitSec = sec;
+  }
+
   // Stop 수신. session_id 처리(R3-1) 후 pending 등록·파킹.
   // 비활성 session_id의 Stop은 평가 없이 즉시 allow — { handled: true } 반환.
   onStop(
@@ -102,10 +107,13 @@ export class Sessions {
       }
     }
 
-    // pending 등록 + 파킹 + parkLimitSec 타이머.
+    // pending 등록 + 파킹 + 타이머. 세션별 훅 timeout이 있으면 min(parkLimitSec, hookTimeoutSec − 300) (G2).
     const runtime = this.getOrCreate(sessionKey);
     this.releasePending(sessionKey, { action: "allow" }); // 기존 pending이 있으면 방출.
-    const timer = this.setTimer(() => this.onParkTimeout(sessionKey), this.parkLimitSec * 1000);
+    const parkSec = info.hookTimeoutSec
+      ? Math.min(this.parkLimitSec, info.hookTimeoutSec - 300)
+      : this.parkLimitSec;
+    const timer = this.setTimer(() => this.onParkTimeout(sessionKey), parkSec * 1000);
     const pending: Pending = { reply, timer, sessionId: claudeSessionId };
     runtime.pending = pending;
     runtime.state = "parked";

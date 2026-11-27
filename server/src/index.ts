@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import Fastify from "fastify";
 import fastifyStatic from "@fastify/static";
-import { loadConfig, configFilePath } from "./config.js";
+import { loadConfig, configFilePath, updateConfigFile } from "./config.js";
 import { handleWindowSize } from "./ui.js";
 import { Store } from "./store.js";
 import { Sessions } from "./sessions.js";
@@ -118,6 +118,50 @@ async function main(): Promise<void> {
       return reply.code(400).send({ error: "bad request" });
     const result = orchestrator.setEndpoint(task, role, endpoint);
     return reply.code(result.status).send(result.ok ? { ok: true } : { error: result.error });
+  });
+
+  // POST /api/tasks/mode — 역할별 진행 방식 (G1). auto 전환 시 그 역할 held가 있으면 즉시 진행.
+  app.post("/api/tasks/mode", async (request, reply) => {
+    const { task, role, mode } = (request.body ?? {}) as {
+      task?: string;
+      role?: "planner" | "verifier" | "coder";
+      mode?: "auto" | "manual";
+    };
+    if (typeof task !== "string") return reply.code(400).send({ error: "bad request" });
+    if (role !== "planner" && role !== "verifier" && role !== "coder")
+      return reply.code(400).send({ error: "bad request" });
+    if (mode !== "auto" && mode !== "manual") return reply.code(400).send({ error: "bad request" });
+    const result = orchestrator.setMode(task, role, mode);
+    return reply.code(result.status).send(result.ok ? { ok: true } : { error: result.error });
+  });
+
+  // POST /api/tasks/proceed — 수동 넘김 보류 묶음 진행 (G1). held 없으면 409.
+  app.post("/api/tasks/proceed", async (request, reply) => {
+    const { task } = (request.body ?? {}) as { task?: string };
+    if (typeof task !== "string") return reply.code(400).send({ error: "bad request" });
+    const result = orchestrator.proceed(task);
+    return reply.code(result.status).send(result.ok ? { ok: true } : { error: result.error });
+  });
+
+  // GET /api/settings — Stop 훅 최대 대기(분) (G2).
+  app.get("/api/settings", async () => ({ hookWaitMin: Math.round(config.hookTimeoutSec / 60) }));
+
+  // POST /api/settings — Stop 훅 최대 대기(분) 저장. hookTimeoutSec = 분×60, parkLimitSec = hookTimeoutSec − 300.
+  app.post("/api/settings", async (request, reply) => {
+    const { hookWaitMin } = (request.body ?? {}) as { hookWaitMin?: number };
+    if (typeof hookWaitMin !== "number" || !Number.isInteger(hookWaitMin) || hookWaitMin < 10 || hookWaitMin > 120)
+      return reply.code(400).send({ error: "hookWaitMin is not an integer in 10~120" });
+    const m = hookWaitMin;
+    const ok = updateConfigFile(cfgPath, (d) => {
+      d.hookTimeoutSec = m * 60;
+      d.parkLimitSec = m * 60 - 300;
+    });
+    if (!ok) return reply.code(500).send({ error: "설정 파일 저장 실패" });
+    // 메모리 config 갱신 — launcher가 같은 config 객체를 읽으므로 새 세션부터 반영.
+    config.hookTimeoutSec = m * 60;
+    config.parkLimitSec = m * 60 - 300;
+    sessions.setParkLimit(m * 60 - 300);
+    return { hookWaitMin: m };
   });
 
   app.post("/api/tasks/close", async (request, reply) => {

@@ -251,3 +251,61 @@ describe("A-1 — 현재 pending의 연결만 끊김 판정", () => {
     expect(changes).toBe(1);
   });
 });
+
+describe("G2 — 세션별 훅 timeout 파킹 한도", () => {
+  function makeMsCapturing() {
+    let lastMs: number | null = null;
+    const setTimer = (_f: () => void, ms: number): Timer => {
+      lastMs = ms;
+      return {} as Timer;
+    };
+    const clearTimer = (_t: Timer): void => {};
+    return { setTimer, clearTimer, getLastMs: () => lastMs };
+  }
+
+  it("hookTimeoutSec 1800 세션은 parkLimit 3300이어도 1500초에 만료", () => {
+    const store = makeStore();
+    store.state.sessions["planner-1"].hookTimeoutSec = 1800;
+    const cap = makeMsCapturing();
+    const sessions = new Sessions(store, 3300, cap);
+    sessions.register("planner-1", "working");
+
+    sessions.onStop("planner-1", "s1", () => {}, () => {});
+    expect(sessions.stateOf("planner-1")).toBe("parked");
+    // min(3300, 1800 − 300) = 1500초.
+    expect(cap.getLastMs()).toBe(1500 * 1000);
+  });
+
+  it("hookTimeoutSec 없는 세션은 parkLimitSec 사용", () => {
+    const store = makeStore();
+    const cap = makeMsCapturing();
+    const sessions = new Sessions(store, 3300, cap);
+    sessions.register("planner-1", "working");
+
+    sessions.onStop("planner-1", "s1", () => {}, () => {});
+    expect(cap.getLastMs()).toBe(3300 * 1000);
+  });
+
+  it("hookTimeoutSec이 parkLimit보다 크면 parkLimit 사용", () => {
+    const store = makeStore();
+    store.state.sessions["planner-1"].hookTimeoutSec = 7200;
+    const cap = makeMsCapturing();
+    const sessions = new Sessions(store, 3300, cap);
+    sessions.register("planner-1", "working");
+
+    sessions.onStop("planner-1", "s1", () => {}, () => {});
+    // min(3300, 7200 − 300) = 3300초.
+    expect(cap.getLastMs()).toBe(3300 * 1000);
+  });
+
+  it("setParkLimit — 이후 파킹부터 새 한도 적용", () => {
+    const store = makeStore();
+    const cap = makeMsCapturing();
+    const sessions = new Sessions(store, 3300, cap);
+    sessions.register("planner-1", "working");
+
+    sessions.setParkLimit(600);
+    sessions.onStop("planner-1", "s1", () => {}, () => {});
+    expect(cap.getLastMs()).toBe(600 * 1000);
+  });
+});

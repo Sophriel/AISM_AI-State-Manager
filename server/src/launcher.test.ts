@@ -219,6 +219,7 @@ describe("launchSession", () => {
       activeSessionId: null,
       switchedOnce: false,
       task: "t-1",
+      hookTimeoutSec: 3600,
     });
   });
 
