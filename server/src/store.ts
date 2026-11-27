@@ -3,7 +3,15 @@
 import fs from "node:fs";
 import path from "node:path";
 import { AISM_ROOT } from "./config.js";
-import type { TaskRecord, Role } from "./machine.js";
+import type { TaskRecord, Role, Action } from "./machine.js";
+
+export type RoleMode = "auto" | "manual";
+
+export interface Held {
+  from: Role;
+  actions: Action[];
+  at: string;
+}
 
 export interface Task {
   id: string;
@@ -15,6 +23,8 @@ export interface Task {
   undelivered: Undelivered[];
   commitDoneT: number | null; // 커밋 완료를 누른 시점의 최신 todo 번호. 0 = 이전 형식(번호 모름), null = 없음
   endpoints?: Partial<Record<Role, string>>; // 사용자가 고른 역할별 엔드포인트 (없으면 설정 기본값)
+  modes?: Partial<Record<Role, RoleMode>>; // 역할별 진행 방식 (없으면 auto)
+  held?: Held | null; // 보류한 넘김 동작 묶음 (작업당 최대 1묶음)
 }
 
 export interface SessionInfo {
@@ -26,6 +36,7 @@ export interface SessionInfo {
   activeSessionId: string | null;
   switchedOnce: boolean;
   task: string | null; // 그 세션을 띄운 작업. 서버 밖 세션·옛 세션은 null.
+  hookTimeoutSec?: number; // 실행 시 settings.json에 쓴 훅 timeout (파킹 타이머 상한)
 }
 
 export interface Undelivered {
@@ -101,8 +112,8 @@ const isStrArr = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) 
 const isNumMap = (v: unknown): v is Record<string, number> =>
   isObj(v) && Object.values(v).every((x) => typeof x === "number");
 
-// "현재 형식" 검사 — 키가 정확히 일치하고 타입이 맞아야 true.
-// 최상위 키는 정확히 tasks·sessions·codingLocks·codingQueue, 각 작업 키 8개(id 포함) 또는 9개(+선택적 endpoints)·tasks[k].id === k, 각 세션에 task(string|null).
+// "현재 형식" 검사 — 필수 키가 모두 있고 나머지 키는 선택 키 집합 안에 있으며 타입이 맞아야 true.
+// 최상위 키는 정확히 tasks·sessions·codingLocks·codingQueue, 각 작업 필수 키 8개(id 포함) + 선택 endpoints·modes·held·tasks[k].id === k, 각 세션 필수 키 8개 + 선택 hookTimeoutSec.
 // codingLocks 값은 키 정확히 task(string)·since(number), codingQueue 항목은 키 정확히 task·sessionKey·text(string)·since(number).
 // 옛 형식(activeTask, 1단계 형식)은 이 검사를 통과하지 못해 기존 규칙대로 버려지고 경고한다.
 export function isCurrentState(x: unknown): x is State {
@@ -123,17 +134,40 @@ export function isCurrentState(x: unknown): x is State {
     if (!isObj(t)) return false;
     const tKeys = Object.keys(t);
     const expectedT = ["id", "project", "folder", "startedAt", "assigned", "record", "undelivered", "commitDoneT"];
-    if (tKeys.length !== expectedT.length && tKeys.length !== expectedT.length + 1) return false;
+    const optionalT = ["endpoints", "modes", "held"];
     if (!expectedT.every((key) => tKeys.includes(key))) return false;
-    if (tKeys.length === expectedT.length + 1) {
-      // 9개 — 추가 키는 endpoints만, null 아닌 일반 객체·역할 키·string 값.
-      const extra = tKeys.find((key) => !expectedT.includes(key));
-      if (extra !== "endpoints") return false;
+    for (const key of tKeys) {
+      if (!expectedT.includes(key) && !optionalT.includes(key)) return false;
+    }
+    // endpoints — null 아닌 일반 객체·역할 키·string 값.
+    if ("endpoints" in t) {
       const ep = t.endpoints;
       if (!isObj(ep)) return false;
       for (const [epKey, epVal] of Object.entries(ep)) {
         if (!["planner", "verifier", "coder"].includes(epKey)) return false;
         if (typeof epVal !== "string") return false;
+      }
+    }
+    // modes — 역할 키·"auto"|"manual" 값.
+    if ("modes" in t) {
+      const m = t.modes;
+      if (!isObj(m)) return false;
+      for (const [mKey, mVal] of Object.entries(m)) {
+        if (!["planner", "verifier", "coder"].includes(mKey)) return false;
+        if (mVal !== "auto" && mVal !== "manual") return false;
+      }
+    }
+    // held — null 또는 {from: Role, actions: Array, at: string}.
+    if ("held" in t) {
+      const h = t.held;
+      if (h !== null) {
+        if (!isObj(h)) return false;
+        const hKeys = Object.keys(h);
+        if (hKeys.length !== 3 || !hKeys.includes("from") || !hKeys.includes("actions") || !hKeys.includes("at"))
+          return false;
+        if (!["planner", "verifier", "coder"].includes(h.from as string)) return false;
+        if (!Array.isArray(h.actions)) return false;
+        if (typeof h.at !== "string") return false;
       }
     }
     if (t.id !== k) return false;
@@ -192,7 +226,10 @@ export function isCurrentState(x: unknown): x is State {
       "switchedOnce",
       "task",
     ];
-    if (sKeys.length !== expectedS.length || !expectedS.every((key) => sKeys.includes(key))) return false;
+    if (!expectedS.every((key) => sKeys.includes(key))) return false;
+    for (const key of sKeys) {
+      if (!expectedS.includes(key) && key !== "hookTimeoutSec") return false;
+    }
     if (!["planner", "verifier", "coder"].includes(info.role as string)) return false;
     if (typeof info.project !== "string") return false;
     if (info.folder !== null && typeof info.folder !== "string") return false;
@@ -201,6 +238,10 @@ export function isCurrentState(x: unknown): x is State {
     if (info.activeSessionId !== null && typeof info.activeSessionId !== "string") return false;
     if (typeof info.switchedOnce !== "boolean") return false;
     if (info.task !== null && typeof info.task !== "string") return false;
+    if ("hookTimeoutSec" in info) {
+      const ht = info.hookTimeoutSec;
+      if (typeof ht !== "number" || !Number.isInteger(ht) || ht <= 0) return false;
+    }
   }
 
   const cl = x.codingLocks;

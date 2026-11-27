@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { AismConfig, ProjectConfig } from "./config.js";
 import { AISM_ROOT, updateConfigFile } from "./config.js";
-import type { Task, Store } from "./store.js";
+import type { Task, Store, RoleMode } from "./store.js";
 import { EVENT_TEXT_MAX, makeTaskId, newTask } from "./store.js";
 import type { Sessions, SessionState } from "./sessions.js";
 import type { Snapshot, TodoSnapshot } from "./artifacts.js";
@@ -58,6 +58,33 @@ function targetOf(pa: PendingAction | null): Role | null {
   if (pa.kind === "done") return pa.commit === "planned" ? "coder" : null;
   if (pa.kind === "commit") return "coder";
   return "planner";
+}
+
+// 수동 넘김 분류 (G1, plan-v3 §3.1) — 발신 역할이 manual이면 Stop 평가 결과를 둘로 나눈다.
+// immediate: notify·record. held: launch·resume-launch·undeliverable, 다른 세션 대상 reply(allow·block),
+// 발신 세션 대상 reply+block. 버림: hold, 발신 세션 대상 reply+allow (T4가 allow를 직접 준다).
+export function splitHandoff(actions: Action[], senderKey: string): { immediate: Action[]; held: Action[] } {
+  const immediate: Action[] = [];
+  const held: Action[] = [];
+  for (const action of actions) {
+    switch (action.kind) {
+      case "notify":
+      case "record":
+        immediate.push(action);
+        break;
+      case "launch":
+      case "resume-launch":
+      case "undeliverable":
+        held.push(action);
+        break;
+      case "reply":
+        if (action.sessionKey !== senderKey) held.push(action); // 다른 세션 대상 — allow·block 모두 넘김.
+        else if (action.reply.action === "block") held.push(action); // 자기 자신 연속 지시 — 보류.
+        // reply+allow(자기 자신)·hold는 버림.
+        break;
+    }
+  }
+  return { immediate, held };
 }
 
 export interface OrchestratorDeps {
@@ -226,7 +253,24 @@ export class Orchestrator {
       projectIsGit: this.projectInfo[task.project]?.git != null,
     });
 
-    this.applyActions(task, actions);
+    const mode = task.modes?.[role] ?? "auto";
+    if (mode === "manual") {
+      // 수동 넘김 (G1) — 넘김 동작은 보류, 발신 세션은 allow로 멈춰 사용자 입력 대기.
+      const { immediate, held } = splitHandoff(actions, sessionKey);
+      this.sessions.resolve(sessionKey, { action: "allow" }, "manual");
+      if (held.length > 0) {
+        task.held = { from: role, actions: held, at: new Date().toISOString() };
+        immediate.push({
+          kind: "notify",
+          key: `held-${role}-${Date.now()}`,
+          level: "info",
+          message: `${role.toUpperCase()} 작업 완료 — '다음으로 진행'을 누르면 넘깁니다`,
+        });
+      }
+      this.applyActions(task, immediate);
+    } else {
+      this.applyActions(task, actions);
+    }
 
     // git 아님 프로젝트 — CODER DONE Stop → 코딩 잠금 해제 (S-4).
     if (role === "coder" && snapshot.status === "DONE" && this.projectInfo[task.project]?.git == null) {
@@ -580,6 +624,8 @@ export class Orchestrator {
   // 표시 상태 계산 (plan-v3 §3 B 규칙 1~6).
   private displayOf(role: Role, task: Task | null, pa: PendingAction | null): Display | null {
     if (!task) return null;
+    // 수동 넘김 보류 중 — 발신 역할은 사용자 차례 (G1).
+    if (task.held?.from === role) return "your-turn";
     // 순서 대기 (S-4) — 코딩 대기열(coder) 또는 로컬 대기열에 있으면 queued.
     if (role === "coder" && this.store.state.codingQueue.some((w) => w.task === task.id)) return "queued";
     for (const ep of Object.keys(this.localQueue)) {
@@ -593,6 +639,35 @@ export class Orchestrator {
     if (st === "parked") return "waiting";
     if (st === "unbound") return "your-turn";
     return targetOf(pa) === role ? "your-turn" : "idle"; // idle
+  }
+
+  // held summary — 첫 넘김 action의 대상 역할 + 지시 첫 줄 (G1, UI 표시용).
+  private heldSummary(task: Task): string {
+    const a = task.held?.actions[0];
+    if (!a) return "";
+    let targetRole: Role | null = null;
+    let text = "";
+    switch (a.kind) {
+      case "launch":
+      case "resume-launch":
+        targetRole = a.role;
+        text = a.instruction ?? "";
+        break;
+      case "undeliverable":
+        targetRole = a.role;
+        text = a.text;
+        break;
+      case "reply":
+        targetRole =
+          (["planner", "verifier", "coder"] as const).find((r) => task.assigned[r] === a.sessionKey) ?? null;
+        text = a.reply.action === "block" ? a.reply.reason : "";
+        break;
+      default:
+        break;
+    }
+    const firstLine = (text.split(/\r?\n/)[0] ?? "").slice(0, 80);
+    const roleLabel = targetRole ? targetRole.toUpperCase() : "?";
+    return firstLine ? `${roleLabel}: ${firstLine}` : roleLabel;
   }
 
   // GET /api/state?task= — taskId 없거나 없는 ID면 task null (전역 키는 그대로).
@@ -655,6 +730,15 @@ export class Orchestrator {
             coder: this.effectiveEndpoint(task, "coder"),
           }
         : null,
+      modes: task
+        ? {
+            planner: task.modes?.planner ?? "auto",
+            verifier: task.modes?.verifier ?? "auto",
+            coder: task.modes?.coder ?? "auto",
+          }
+        : null,
+      held: task?.held ? { from: task.held.from, summary: this.heldSummary(task) } : null,
+      displayStatus: task?.held ? "NEEDS_DECISION" : null,
       snapshot: task && task.folder !== null ? this.taskSnapshot(task.project, task.folder) : null,
       todo: task && task.folder !== null ? this.todoSnapshot(task.project, task.folder) : null,
       sessions,
@@ -833,6 +917,7 @@ export class Orchestrator {
         true,
       );
       this.removeUndelivered(task, role);
+      this.removeHeldForRole(task, role);
       this.store.save();
       this.broadcastTask(task);
       this.broadcastLobby();
@@ -868,6 +953,7 @@ export class Orchestrator {
       ...(mode === "resume" ? { resume: true } : {}),
       ...(pendingText ? { instruction: pendingText.slice(0, EVENT_TEXT_MAX) } : {}),
     });
+    this.removeHeldForRole(task, role);
     this.store.save();
     this.broadcastTask(task);
     this.broadcastLobby();
@@ -898,10 +984,98 @@ export class Orchestrator {
     return { ok: true, status: 200 };
   }
 
+  // POST /api/tasks/proceed — 수동 넘김 보류 묶음을 정규화 후 적용 (G1). held 없으면 409.
+  proceed(taskId: string): { ok: boolean; status: number; error?: string } {
+    const task = this.taskById(taskId);
+    if (!task) return { ok: false, status: 404, error: "unknown task" };
+    if (!task.held) return { ok: false, status: 409, error: "no held actions" };
+    const actions = task.held.actions;
+    task.held = null;
+    this.applyActions(task, this.normalizeHeld(task, actions));
+    return { ok: true, status: 200 };
+  }
+
+  // 보류 중 상태가 바뀌었을 수 있어 적용 전 정규화 (plan-v3 §3.1 진행).
+  private normalizeHeld(task: Task, actions: Action[]): Action[] {
+    const result: Action[] = [];
+    for (const action of actions) {
+      switch (action.kind) {
+        case "reply": {
+          const state = this.sessions.stateOf(action.sessionKey) ?? "detached";
+          if (state === "parked") {
+            result.push(action); // parked — 그대로 block 전달·allow.
+          } else if (action.reply.action === "allow") {
+            // parked 아님 + allow → 버림.
+          } else {
+            // parked 아님 + block → 대상 역할 상태별 처리.
+            const role = (["planner", "verifier", "coder"] as const).find(
+              (r) => task.assigned[r] === action.sessionKey,
+            );
+            if (!role) break; // 배정 못 찾으면 버림.
+            const reason = action.reply.reason;
+            if (state === "idle" && role !== "planner") {
+              result.push({ kind: "resume-launch", role, instruction: reason });
+            } else {
+              // working·unbound, 또는 idle·detached의 planner, 또는 detached → undeliverable.
+              result.push({ kind: "undeliverable", role, text: reason });
+            }
+          }
+          break;
+        }
+        case "launch": {
+          const key = task.assigned[action.role];
+          const state = key ? (this.sessions.stateOf(key) ?? "detached") : "detached";
+          if (state === "working") {
+            // 이미 working 세션이 있으면 창 중복 방지 — undeliverable로. instruction 없으면 버림.
+            if (action.instruction) result.push({ kind: "undeliverable", role: action.role, text: action.instruction });
+          } else {
+            result.push(action);
+          }
+          break;
+        }
+        default:
+          result.push(action); // resume-launch·undeliverable·notify·record — 그대로.
+      }
+    }
+    return result;
+  }
+
+  // POST /api/tasks/mode — 역할별 진행 방식 (G1). auto로 바꿨고 그 역할 held가 있으면 즉시 진행.
+  setMode(taskId: string, role: Role, mode: RoleMode): { ok: boolean; status: number; error?: string } {
+    const task = this.taskById(taskId);
+    if (!task) return { ok: false, status: 404, error: "unknown task" };
+    if (mode !== "auto" && mode !== "manual") return { ok: false, status: 400, error: "invalid mode" };
+    task.modes = { ...task.modes, [role]: mode };
+    this.store.save();
+    this.broadcastTask(task);
+    if (mode === "auto" && task.held?.from === role) this.proceed(taskId);
+    return { ok: true, status: 200 };
+  }
+
+  // held 정리 — 대상 역할이 relaunch된 항목 제거 (G1). 남는 게 없으면 held = null.
+  private removeHeldForRole(task: Task, role: Role): void {
+    if (!task.held) return;
+    const assignedKey = task.assigned[role];
+    const remaining = task.held.actions.filter((a) => {
+      switch (a.kind) {
+        case "launch":
+        case "resume-launch":
+        case "undeliverable":
+          return a.role !== role;
+        case "reply":
+          return a.sessionKey !== assignedKey;
+        default:
+          return true; // notify·record·hold — 유지.
+      }
+    });
+    task.held = remaining.length > 0 ? { ...task.held, actions: remaining } : null;
+  }
+
   // POST /api/tasks/close — 배정된 세션의 pending을 allow("task-closed")로 해제 (W4). 그 작업만 삭제.
   closeTask(taskId: string): { ok: boolean; status: number; error?: string } {
     const task = this.taskById(taskId);
     if (!task) return { ok: false, status: 404, error: "unknown task" };
+    task.held = null; // 보류 묶음 폐기 (G1).
     // 로컬 대기열 — 그 작업의 대기 항목을 삭제(release보다 먼저) 후 세션 키로 해제 (S-4).
     for (const ep of Object.keys(this.localQueue)) {
       this.localQueue[ep] = this.localQueue[ep].filter((w) => w.taskId !== taskId);

@@ -481,3 +481,80 @@ describe("Task endpoints 키 (역할별 엔드포인트 선택)", () => {
     expect(s.load()).toEqual({ tasks: {}, sessions: {}, codingLocks: {}, codingQueue: [] });
   });
 });
+
+describe("isCurrentState 선택 키 modes·held·hookTimeoutSec (G1·G2)", () => {
+  const baseTask = {
+    id: "t-1",
+    project: "EWE",
+    folder: null,
+    startedAt: 1000,
+    assigned: { planner: null, verifier: null, coder: null },
+    record: { notified: [], consecutiveBlocks: {}, instructed: [] },
+    undelivered: [],
+    commitDoneT: null,
+  };
+  const baseSession = {
+    role: "planner",
+    project: "EWE",
+    folder: null,
+    launchedAt: 0,
+    sessionIds: ["s1"],
+    activeSessionId: "s1",
+    switchedOnce: false,
+    task: "t-1",
+  };
+  const wrap = (taskExtra: Record<string, unknown> = {}, sessionExtra: Record<string, unknown> = {}) => ({
+    tasks: { "t-1": { ...baseTask, ...taskExtra } },
+    sessions: { "planner-1": { ...baseSession, ...sessionExtra } },
+    codingLocks: {},
+    codingQueue: [],
+  });
+
+  it("(a) 새 키 없는 기존 state 통과", () => {
+    expect(isCurrentState(wrap())).toBe(true);
+  });
+
+  it("(b) modes·held·hookTimeoutSec 가진 state 통과", () => {
+    expect(
+      isCurrentState(
+        wrap(
+          {
+            modes: { planner: "manual" },
+            held: { from: "planner", actions: [{ kind: "launch", role: "verifier" }], at: "2026-11-27T00:00:00.000Z" },
+          },
+          { hookTimeoutSec: 3600 },
+        ),
+      ),
+    ).toBe(true);
+    // held: null도 통과.
+    expect(isCurrentState(wrap({ held: null }))).toBe(true);
+  });
+
+  it("(c) modes.planner=\"x\" → 거부", () => {
+    expect(isCurrentState(wrap({ modes: { planner: "x" } }))).toBe(false);
+  });
+
+  it("(c) modes에 역할이 아닌 키 → 거부", () => {
+    expect(isCurrentState(wrap({ modes: { foo: "auto" } }))).toBe(false);
+  });
+
+  it("(c) held.from=\"foo\" → 거부", () => {
+    expect(isCurrentState(wrap({ held: { from: "foo", actions: [], at: "x" } }))).toBe(false);
+  });
+
+  it("(c) held 키 누락·actions 배열 아님·at 문자열 아님 → 거부", () => {
+    expect(isCurrentState(wrap({ held: { from: "planner", actions: [] } }))).toBe(false);
+    expect(isCurrentState(wrap({ held: { from: "planner", actions: "x", at: "y" } }))).toBe(false);
+    expect(isCurrentState(wrap({ held: { from: "planner", actions: [], at: 1 } }))).toBe(false);
+  });
+
+  it("(c) hookTimeoutSec=0·소수 → 거부", () => {
+    expect(isCurrentState(wrap({}, { hookTimeoutSec: 0 }))).toBe(false);
+    expect(isCurrentState(wrap({}, { hookTimeoutSec: 1.5 }))).toBe(false);
+  });
+
+  it("(c) 모르는 키 → 거부", () => {
+    expect(isCurrentState(wrap({ foo: 1 }))).toBe(false);
+    expect(isCurrentState(wrap({}, { foo: 1 }))).toBe(false);
+  });
+});

@@ -8,7 +8,7 @@ import type { AismConfig } from "./config.js";
 import { AISM_ROOT, loadConfig } from "./config.js";
 import { Store, type Task } from "./store.js";
 import { Sessions } from "./sessions.js";
-import { Orchestrator } from "./orchestrator.js";
+import { Orchestrator, splitHandoff } from "./orchestrator.js";
 import {
   instructionApproveAndTodo,
   instructionPlanRevise,
@@ -20,6 +20,7 @@ import {
   instructionImplement,
   instructionVerdictLine,
   type Reply,
+  type Action,
 } from "./machine.js";
 import { shouldToast } from "./toast.js";
 import type { LaunchOptions } from "./launcher.js";
@@ -3284,6 +3285,380 @@ describe("setEndpoint (역할별 엔드포인트 선택)", () => {
     const ev = store.readTaskEvents(r0.taskId!).filter((e) => e.type === "launch");
     expect(ev).toHaveLength(1);
     expect(ev[0]).toMatchObject({ role: "planner", endpoint: "cloud" });
+    env.cleanup();
+  });
+});
+
+describe("splitHandoff (G1 수동 넘김 분류)", () => {
+  const SENDER = "planner-1";
+
+  it("notify·record → immediate", () => {
+    const actions: Action[] = [
+      { kind: "notify", key: "n1", level: "info", message: "m" },
+      { kind: "record", notified: ["x"] },
+    ];
+    const { immediate, held } = splitHandoff(actions, SENDER);
+    expect(immediate).toEqual(actions);
+    expect(held).toEqual([]);
+  });
+
+  it("launch·resume-launch·undeliverable → held", () => {
+    const actions: Action[] = [
+      { kind: "launch", role: "verifier", instruction: "검증해" },
+      { kind: "resume-launch", role: "coder", instruction: "이어서 구현해" },
+      { kind: "undeliverable", role: "coder", text: "지시" },
+    ];
+    const { immediate, held } = splitHandoff(actions, SENDER);
+    expect(immediate).toEqual([]);
+    expect(held).toEqual(actions);
+  });
+
+  it("다른 세션 대상 reply(allow·block) → held", () => {
+    const actions: Action[] = [
+      { kind: "reply", sessionKey: "verifier-1", reply: { action: "allow" } },
+      { kind: "reply", sessionKey: "coder-1", reply: { action: "block", reason: "r" } },
+    ];
+    const { immediate, held } = splitHandoff(actions, SENDER);
+    expect(immediate).toEqual([]);
+    expect(held).toEqual(actions);
+  });
+
+  it("자기 자신 대상 reply+block → held", () => {
+    const actions: Action[] = [{ kind: "reply", sessionKey: SENDER, reply: { action: "block", reason: "r" } }];
+    const { immediate, held } = splitHandoff(actions, SENDER);
+    expect(immediate).toEqual([]);
+    expect(held).toEqual(actions);
+  });
+
+  it("hold·자기 자신 대상 reply+allow → 버림", () => {
+    const actions: Action[] = [
+      { kind: "hold", sessionKey: SENDER },
+      { kind: "reply", sessionKey: SENDER, reply: { action: "allow" } },
+    ];
+    const { immediate, held } = splitHandoff(actions, SENDER);
+    expect(immediate).toEqual([]);
+    expect(held).toEqual([]);
+  });
+
+  it("혼합 — 각 항목이 해당하는 통으로", () => {
+    const actions: Action[] = [
+      { kind: "notify", key: "n1", level: "info", message: "m" },
+      { kind: "launch", role: "verifier" },
+      { kind: "reply", sessionKey: "verifier-1", reply: { action: "block", reason: "r" } },
+      { kind: "hold", sessionKey: SENDER },
+      { kind: "reply", sessionKey: SENDER, reply: { action: "allow" } },
+      { kind: "record", instructed: ["i"] },
+    ];
+    const { immediate, held } = splitHandoff(actions, SENDER);
+    expect(immediate).toEqual([
+      { kind: "notify", key: "n1", level: "info", message: "m" },
+      { kind: "record", instructed: ["i"] },
+    ]);
+    expect(held).toEqual([
+      { kind: "launch", role: "verifier" },
+      { kind: "reply", sessionKey: "verifier-1", reply: { action: "block", reason: "r" } },
+    ]);
+  });
+});
+
+describe("G1 수동 넘김 — handleStop", () => {
+  it("manual PLANNER Stop(IN_REVIEW) → VERIFIER launch 없음, held에 launch 1건, 발신 allow", () => {
+    const env = setup();
+    const { orchestrator, store, sessions, folder, taskDir, launchCalls } = env;
+
+    const task = seedTask(store, {
+      folder,
+      assigned: { planner: "planner-1", verifier: null, coder: null },
+      modes: { planner: "manual" },
+    });
+    store.state.sessions["planner-1"] = {
+      role: "planner",
+      project: "EWE",
+      folder,
+      launchedAt: 0,
+      sessionIds: ["p1"],
+      activeSessionId: "p1",
+      switchedOnce: false,
+      task: task.id,
+    };
+    sessions.register("planner-1", "idle");
+    fs.mkdirSync(taskDir, { recursive: true });
+    fs.writeFileSync(path.join(taskDir, "plan-v1.md"), "Status: IN_REVIEW\n");
+
+    const before = launchCalls.length;
+    let reply: Reply | null = null;
+    orchestrator.handleStop("planner-1", { session_id: "p1" }, (r) => (reply = r), () => {});
+
+    // VERIFIER launch 없음.
+    expect(launchCalls).toHaveLength(before);
+    // held에 launch 1건 (hold는 버림).
+    expect(task.held?.from).toBe("planner");
+    expect(task.held?.actions).toEqual([{ kind: "launch", role: "verifier", instruction: instructionVerifyPlan(1) }]);
+    // 발신 reply allow, 세션 idle로 멈춤.
+    expect(reply).toEqual({ action: "allow" });
+    expect(sessions.stateOf("planner-1")).toBe("idle");
+
+    env.cleanup();
+  });
+
+  it("auto PLANNER Stop(IN_REVIEW) → 기존 그대로 launch (회귀)", () => {
+    const env = setup();
+    const { orchestrator, store, sessions, folder, taskDir, launchCalls } = env;
+
+    const task = seedTask(store, {
+      folder,
+      assigned: { planner: "planner-1", verifier: null, coder: null },
+    });
+    store.state.sessions["planner-1"] = {
+      role: "planner",
+      project: "EWE",
+      folder,
+      launchedAt: 0,
+      sessionIds: ["p1"],
+      activeSessionId: "p1",
+      switchedOnce: false,
+      task: task.id,
+    };
+    sessions.register("planner-1", "idle");
+    fs.mkdirSync(taskDir, { recursive: true });
+    fs.writeFileSync(path.join(taskDir, "plan-v1.md"), "Status: IN_REVIEW\n");
+
+    const before = launchCalls.length;
+    orchestrator.handleStop("planner-1", { session_id: "p1" }, () => {}, () => {});
+
+    // auto — launch 발생, held 없음.
+    expect(launchCalls).toHaveLength(before + 1);
+    expect(launchCalls[launchCalls.length - 1].role).toBe("verifier");
+    expect(task.held).toBeUndefined();
+
+    env.cleanup();
+  });
+});
+
+describe("G1 proceed — normalizeHeld", () => {
+  it("(a) 대상 parked → block 전달 (working)", () => {
+    const env = setup();
+    const { orchestrator, store, sessions, folder } = env;
+    const task = seedTask(store, {
+      folder,
+      assigned: { planner: "planner-1", verifier: "verifier-1", coder: null },
+    });
+    addSession(store, "verifier-1", "verifier", task, folder);
+    sessions.onStop("verifier-1", "v1", () => {}, () => {});
+    expect(sessions.stateOf("verifier-1")).toBe("parked");
+
+    task.held = {
+      from: "planner",
+      actions: [{ kind: "reply", sessionKey: "verifier-1", reply: { action: "block", reason: "지시" } }],
+      at: new Date().toISOString(),
+    };
+
+    const r = orchestrator.proceed(task.id);
+    expect(r).toEqual({ ok: true, status: 200 });
+    expect(sessions.stateOf("verifier-1")).toBe("working");
+    expect(task.held).toBeNull();
+    env.cleanup();
+  });
+
+  it("(b) 대상 idle VERIFIER → resume-launch (sid 있음 → 새 창)", () => {
+    const env = setup();
+    const { orchestrator, store, sessions, folder, launchCalls } = env;
+    const task = seedTask(store, {
+      folder,
+      assigned: { planner: "planner-1", verifier: "verifier-1", coder: null },
+    });
+    addSession(store, "verifier-1", "verifier", task, folder);
+    store.state.sessions["verifier-1"].activeSessionId = "v1";
+    sessions.register("verifier-1", "idle");
+
+    task.held = {
+      from: "planner",
+      actions: [{ kind: "reply", sessionKey: "verifier-1", reply: { action: "block", reason: "지시" } }],
+      at: new Date().toISOString(),
+    };
+
+    const before = launchCalls.length;
+    const r = orchestrator.proceed(task.id);
+    expect(r).toEqual({ ok: true, status: 200 });
+    expect(launchCalls).toHaveLength(before + 1);
+    const last = launchCalls[launchCalls.length - 1];
+    expect(last.role).toBe("verifier");
+    expect(last.resumeSessionId).toBe("v1");
+    env.cleanup();
+  });
+
+  it("(c) 대상 working → undelivered 추가, launch 없음", () => {
+    const env = setup();
+    const { orchestrator, store, sessions, folder, launchCalls } = env;
+    const task = seedTask(store, {
+      folder,
+      assigned: { planner: "planner-1", verifier: "verifier-1", coder: null },
+    });
+    addSession(store, "verifier-1", "verifier", task, folder);
+    sessions.register("verifier-1", "working");
+
+    task.held = {
+      from: "planner",
+      actions: [{ kind: "launch", role: "verifier", instruction: "지시" }],
+      at: new Date().toISOString(),
+    };
+
+    const before = launchCalls.length;
+    const r = orchestrator.proceed(task.id);
+    expect(r).toEqual({ ok: true, status: 200 });
+    expect(launchCalls).toHaveLength(before); // launch 없음
+    expect(task.undelivered).toEqual([{ role: "verifier", text: "지시" }]);
+    env.cleanup();
+  });
+
+  it("(d) 두 번째 proceed → 409", () => {
+    const env = setup();
+    const { orchestrator, store, folder } = env;
+    const task = seedTask(store, {
+      folder,
+      assigned: { planner: "planner-1", verifier: null, coder: null },
+    });
+    task.held = {
+      from: "planner",
+      actions: [{ kind: "launch", role: "verifier" }],
+      at: new Date().toISOString(),
+    };
+
+    expect(orchestrator.proceed(task.id)).toEqual({ ok: true, status: 200 });
+    const r2 = orchestrator.proceed(task.id);
+    expect(r2.ok).toBe(false);
+    expect(r2.status).toBe(409);
+    env.cleanup();
+  });
+
+  it("작업 없음 → 404", () => {
+    const env = setup();
+    const { orchestrator } = env;
+    const r = orchestrator.proceed("t-none");
+    expect(r.ok).toBe(false);
+    expect(r.status).toBe(404);
+    env.cleanup();
+  });
+});
+
+describe("G1 setMode·held 정리", () => {
+  it("manual→auto 전환 시 held 자동 진행 (launch 발생, held null)", () => {
+    const env = setup();
+    const { orchestrator, store, folder, launchCalls } = env;
+    const task = seedTask(store, {
+      folder,
+      assigned: { planner: "planner-1", verifier: null, coder: null },
+      modes: { planner: "manual" },
+    });
+    task.held = {
+      from: "planner",
+      actions: [{ kind: "launch", role: "verifier" }],
+      at: new Date().toISOString(),
+    };
+
+    const before = launchCalls.length;
+    const r = orchestrator.setMode(task.id, "planner", "auto");
+    expect(r).toEqual({ ok: true, status: 200 });
+    expect(task.modes?.planner).toBe("auto");
+    expect(task.held).toBeNull();
+    expect(launchCalls).toHaveLength(before + 1); // 자동 진행 → launch
+    env.cleanup();
+  });
+
+  it("setMode — 작업 없음 404, 잘못된 mode 400", () => {
+    const env = setup();
+    const { orchestrator, store, folder } = env;
+    expect(orchestrator.setMode("t-none", "planner", "auto").status).toBe(404);
+    const task = seedTask(store, { folder });
+    const bad = orchestrator.setMode(task.id, "planner", "x" as never);
+    expect(bad.ok).toBe(false);
+    expect(bad.status).toBe(400);
+    env.cleanup();
+  });
+
+  it("closeTask 후 held 폐기 (launch 없음)", () => {
+    const env = setup();
+    const { orchestrator, store, folder, launchCalls } = env;
+    const task = seedTask(store, {
+      folder,
+      assigned: { planner: "planner-1", verifier: null, coder: null },
+    });
+    task.held = {
+      from: "planner",
+      actions: [{ kind: "launch", role: "verifier" }],
+      at: new Date().toISOString(),
+    };
+
+    const before = launchCalls.length;
+    const r = orchestrator.closeTask(task.id);
+    expect(r).toEqual({ ok: true, status: 200 });
+    expect(launchCalls).toHaveLength(before); // held 폐기 — launch 없음
+    expect(store.state.tasks[task.id]).toBeUndefined();
+    env.cleanup();
+  });
+
+  it("relaunch 성공 시 해당 역할 held 제거", () => {
+    const env = setup();
+    const { orchestrator, store, folder } = env;
+    const task = seedTask(store, {
+      folder,
+      assigned: { planner: "planner-1", verifier: null, coder: null },
+    });
+    task.held = {
+      from: "planner",
+      actions: [
+        { kind: "launch", role: "verifier" },
+        { kind: "launch", role: "coder" },
+      ],
+      at: new Date().toISOString(),
+    };
+
+    const r = orchestrator.relaunch(task.id, "verifier", "new");
+    expect(r.ok).toBe(true);
+    // verifier 대상 launch 제거, coder 대상 유지.
+    expect(task.held?.actions).toEqual([{ kind: "launch", role: "coder" }]);
+    env.cleanup();
+  });
+});
+
+describe("G1 상태 뷰 — modes·held·displayStatus", () => {
+  it("held 있을 때 from 역할 display your-turn, displayStatus NEEDS_DECISION", () => {
+    const env = setup();
+    const { orchestrator, store, sessions, folder } = env;
+    const task = seedTask(store, {
+      folder,
+      assigned: { planner: "planner-1", verifier: null, coder: null },
+    });
+    addSession(store, "planner-1", "planner", task, folder);
+    sessions.register("planner-1", "idle");
+    task.held = {
+      from: "planner",
+      actions: [{ kind: "launch", role: "verifier", instruction: "plan-v1.md를 검증해" }],
+      at: new Date().toISOString(),
+    };
+
+    const state = orchestrator.getState(task.id);
+    expect(state.assignedDisplay.planner).toBe("your-turn");
+    expect(state.displayStatus).toBe("NEEDS_DECISION");
+    expect(state.held).toEqual({ from: "planner", summary: "VERIFIER: plan-v1.md를 검증해" });
+    expect(state.modes).toEqual({ planner: "auto", verifier: "auto", coder: "auto" });
+    env.cleanup();
+  });
+
+  it("held 없으면 displayStatus·held null, modes 기본 auto", () => {
+    const env = setup();
+    const { orchestrator, store, folder } = env;
+    const task = seedTask(store, {
+      folder,
+      assigned: { planner: "planner-1", verifier: null, coder: null },
+      modes: { coder: "manual" },
+    });
+    addSession(store, "planner-1", "planner", task, folder);
+
+    const state = orchestrator.getState(task.id);
+    expect(state.displayStatus).toBeNull();
+    expect(state.held).toBeNull();
+    expect(state.modes).toEqual({ planner: "auto", verifier: "auto", coder: "manual" });
     env.cleanup();
   });
 });
