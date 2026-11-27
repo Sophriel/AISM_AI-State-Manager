@@ -99,7 +99,7 @@ function TaskCard({ state, planDisplay, verifyDisplay, coderDisplay }: Props) {
       </div>
       <div className="task-row">
         <span className="label">Status</span>
-        <span className="value">{snap?.status ?? "—"}</span>
+        <span className="value">{state?.displayStatus ?? snap?.status ?? "—"}</span>
       </div>
       <div className="task-row">
         <span className="label">Plan</span>

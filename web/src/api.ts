@@ -77,6 +77,9 @@ export interface State {
   assignedDisplay: { planner: Display | null; verifier: Display | null; coder: Display | null };
   endpointNames: string[];
   endpoints: Record<Role, string> | null;
+  modes: Record<Role, "auto" | "manual"> | null;
+  held: { from: Role; summary: string } | null;
+  displayStatus: string | null;
   snapshot: Snapshot | null;
   todo: TodoSnapshot | null;
   sessions: Record<string, SessionView>;
@@ -186,6 +189,27 @@ export function relaunch(taskId: string, role: Role, mode: "new" | "resume" = "n
 // 역할별 엔드포인트(모델) 선택 — 작업 단위. 세션 창이 열려 있으면 서버 409.
 export function setEndpoint(taskId: string, role: Role, endpoint: string): Promise<void> {
   return postJson("/api/tasks/endpoint", { task: taskId, role, endpoint });
+}
+
+// 역할별 진행 방식 (G1) — auto 전환 시 그 역할 held가 있으면 서버가 즉시 진행.
+export function setMode(taskId: string, role: Role, mode: "auto" | "manual"): Promise<void> {
+  return postJson("/api/tasks/mode", { task: taskId, role, mode });
+}
+
+// 수동 넘김 보류 묶음 진행 (G1) — held 없으면 서버 409.
+export function proceed(taskId: string): Promise<void> {
+  return postJson("/api/tasks/proceed", { task: taskId });
+}
+
+// 설정 — Stop 훅 최대 대기(분) (G2).
+export async function getSettings(): Promise<{ hookWaitMin: number }> {
+  const res = await fetch("/api/settings");
+  if (!res.ok) throw new Error(`GET /api/settings → ${res.status}`);
+  return (await res.json()) as { hookWaitMin: number };
+}
+
+export function saveSettings(hookWaitMin: number): Promise<void> {
+  return postJson("/api/settings", { hookWaitMin });
 }
 
 export function closeTask(taskId: string): Promise<void> {

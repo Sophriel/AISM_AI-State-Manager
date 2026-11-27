@@ -6,14 +6,17 @@ import {
   commitDone,
   fetchState,
   isCommitDone,
+  proceed,
   relaunch,
   saveWindowSize,
   setEndpoint,
+  setMode,
   type NotifyPayload,
   type Role,
   type State,
   type Task,
 } from "./api";
+import SettingsDialog from "./components/SettingsDialog";
 import StartScreen from "./components/StartScreen";
 import TaskCard from "./components/TaskCard";
 import Timeline from "./components/Timeline";
@@ -62,6 +65,7 @@ function App() {
   const [state, setState] = useState<State | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const audioRef = useRef<AudioContext | null>(null);
 
   // WebAudio 0.2초 비프 (new Audio 대신).
@@ -234,6 +238,11 @@ function App() {
       {(!isTaskScreen || error) && (
         <header className="app-header">
           {!isTaskScreen && <h1>AISM</h1>}
+          {!isTaskScreen && (
+            <button type="button" onClick={() => setSettingsOpen(true)}>
+              설정
+            </button>
+          )}
           {error && <span className="error">{error}</span>}
         </header>
       )}
@@ -248,6 +257,20 @@ function App() {
           />
 
           <div className="controls">
+            {state?.held && (
+              <div className="held-banner">
+                <span>
+                  {ROLE_LABEL[state.held.from]} 완료 → {state.held.summary}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => taskId && void run(() => proceed(taskId))}
+                  disabled={busy}
+                >
+                  다음으로 진행
+                </button>
+              </div>
+            )}
             {ROLES.map((r) => (
               <div className="control-row" key={r}>
                 <select
@@ -271,6 +294,19 @@ function App() {
                     </option>
                   ))}
                 </select>
+                <select
+                  className="mode-select"
+                  aria-label={`${ROLE_LABEL[r]} 진행 방식`}
+                  value={state?.modes?.[r] ?? "auto"}
+                  disabled={busy}
+                  onChange={(e) => {
+                    if (!taskId) return;
+                    void run(() => setMode(taskId, r, e.target.value as "auto" | "manual"));
+                  }}
+                >
+                  <option value="auto">자동</option>
+                  <option value="manual">수동</option>
+                </select>
                 <button type="button" onClick={() => handleRelaunch(r, "new")} disabled={busy || !canRelaunch(state, r)}>
                   {ROLE_LABEL[r]} 다시 띄우기
                 </button>
@@ -292,6 +328,9 @@ function App() {
               <button type="button" onClick={handleClose} disabled={busy}>
                 작업 종료
               </button>
+              <button type="button" onClick={() => setSettingsOpen(true)}>
+                설정
+              </button>
             </div>
           </div>
 
@@ -300,6 +339,8 @@ function App() {
       ) : (
         <StartScreen state={state} busy={busy} run={run} onOpen={openTask} />
       )}
+
+      {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
     </div>
   );
 }
