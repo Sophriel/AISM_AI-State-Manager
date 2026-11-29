@@ -20,6 +20,7 @@ aism.config.json
 .claude/plans/
 *.code-workspace
 archive/
+*.drawio
 
 # OS / editor
 Thumbs.db
