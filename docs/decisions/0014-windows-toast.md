@@ -20,7 +20,7 @@
 
 - Windows가 아니거나 PowerShell이 없으면 spawn 오류 → 경고 1회 후 브라우저 알림만. 서버는 계속 동작한다.
 - 집중 지원(방해 금지) 중이면 Windows가 토스트를 숨긴다 — 동작은 정상, 표시만 안 됨.
-- **E-005 확인 항목** (구현 후 체크리스트): 사용자 PC(Windows PowerShell 5.1)에서 `toast.ps1`이 한국어 메시지 토스트를 띄우는지. 안 되면 `toast: false`로 끄고 다음 plan에서 대안(node-notifier). 결과는 `docs/experiments.md`에 기록.
+- **E-005 확인 항목** (구현 후 체크리스트): 사용자 PC(Windows PowerShell 5.1)에서 `toast.ps1`이 한국어 메시지 토스트를 띄우는지. 안 되면 `toast: false`로 끄고 다음 plan에서 대안(node-notifier). 결과는 `docs/archive/experiments.md`에 기록.
 
 ## 검토한 대안
 

@@ -10,22 +10,39 @@
     }
   },
   "roles": {
-    "planner": { "endpoint": "cloud", "prompt": ["roles/_workflow.md", "roles/planner.md"], "permissionMode": "auto" },
-    "verifier": { "endpoint": "local", "prompt": ["roles/_workflow.md", "roles/verifier.md"], "permissionMode": "acceptEdits" },
-    "coder": { "endpoint": "local", "prompt": ["roles/_workflow.md", "roles/coder.md"], "permissionMode": "acceptEdits" }
-  },
-  "projects": {
-    "EWE": {
-      "root": "C:/Users/<you>/Desktop/Projects/Unreal Projects/EWE",
-      "plansDir": ".claude/plans",
-      "protectedPaths": ["Source/**", "Plugins/**", "Config/**", "Content/**"],
-      "roleOverlay": ".claude/aism/overlay.md"
+    "planner": {
+      "endpoint": "cloud",
+      "prompt": [
+        "roles/_workflow.md",
+        "roles/planner.md"
+      ],
+      "permissionMode": "auto"
+    },
+    "verifier": {
+      "endpoint": "cloud",
+      "prompt": [
+        "roles/_workflow.md",
+        "roles/verifier.md"
+      ],
+      "permissionMode": "acceptEdits"
+    },
+    "coder": {
+      "endpoint": "cloud",
+      "prompt": [
+        "roles/_workflow.md",
+        "roles/coder.md"
+      ],
+      "permissionMode": "acceptEdits"
     }
   },
+  "projects": {},
   "confirmFromVersion": 5,
   "maxConsecutiveBlocks": 3,
   "parkLimitSec": 3300,
   "hookTimeoutSec": 3600,
   "toast": true,
-  "window": { "width": 1000, "height": 900 }
+  "window": {
+    "width": 1332,
+    "height": 964
+  }
 }

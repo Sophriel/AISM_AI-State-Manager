@@ -19,6 +19,7 @@ aism.config.json
 .claude/batches
 .claude/plans/
 *.code-workspace
+archive/
 
 # OS / editor
 Thumbs.db
@@ -26,5 +27,5 @@ Thumbs.db
 .vscode/
 .idea/
 
-# experiments (local only — results go to docs/experiments.md)
+# experiments (local only — results go to docs/archive/experiments.md)
 /experiments/

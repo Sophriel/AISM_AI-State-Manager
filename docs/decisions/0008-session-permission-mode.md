@@ -2,7 +2,7 @@
 
 - 상태: 0010으로 대체됨
 - 날짜: 2026-11-12
-- 출처: E-002 F-5 (`docs/experiments.md`), M1 todo T9
+- 출처: E-002 F-5 (`docs/archive/experiments.md`), M1 todo T9
 
 ## 맥락
 

@@ -21,7 +21,7 @@ ADR 0011 이후 끊긴 세션은 알림만 나고 사용자가 다시 띄우기(
 
 - 이전 창이 살아 있으면 그 창의 Stop은 배정 게이트에서 allow — 더 이상 자동으로 지시받지 않는다(다시 띄우기와 같은 확인 대화상자).
 - resume 대상 대화가 다른 cwd에서 만들어졌다면 Claude Code가 찾지 못할 수 있다 — 런처는 항상 프로젝트 루트로 `cd`하므로 AISM이 띄운 세션은 같은 cwd.
-- **E-004 확인 항목** (구현 후 체크리스트): ① `--resume <id>`와 `--append-system-prompt-file`·`--settings`를 함께 줘도 역할 프롬프트와 Stop 훅이 적용되는지, ② 첫 프롬프트 인자가 resume 대화의 다음 사용자 메시지로 들어가는지, ③ Stop payload의 `session_id`가 원래 id인지 새 id인지(동작에는 영향 없음, 기록만). ①·②가 안 되면 이어서 띄우기 버튼을 숨기고(서버 resume 409) 다음 plan에서 다룬다. 결과는 `docs/experiments.md`에 기록.
+- **E-004 확인 항목** (구현 후 체크리스트): ① `--resume <id>`와 `--append-system-prompt-file`·`--settings`를 함께 줘도 역할 프롬프트와 Stop 훅이 적용되는지, ② 첫 프롬프트 인자가 resume 대화의 다음 사용자 메시지로 들어가는지, ③ Stop payload의 `session_id`가 원래 id인지 새 id인지(동작에는 영향 없음, 기록만). ①·②가 안 되면 이어서 띄우기 버튼을 숨기고(서버 resume 409) 다음 plan에서 다룬다. 결과는 `docs/archive/experiments.md`에 기록.
 
 ## 검토한 대안
 

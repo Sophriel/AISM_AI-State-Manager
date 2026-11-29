@@ -22,9 +22,9 @@ npm start      # 빌드 산출물 실행 (node server/dist/index.js)
 |---|---|
 | `docs/VISION.md` | 목표, 원칙, 비목표 — 설계 판단이 애매하면 여기부터 |
 | `docs/FEATURES.md` | 기능 ID(R-/W-/S-/G-)와 우선순위, 마일스톤 |
-| `docs/OPEN_QUESTIONS.md` | 미결 사항 (Q-n) |
+| `docs/archive/OPEN_QUESTIONS.md` | 미결 사항 (Q-n) |
 | `docs/decisions/` | 확정된 결정 (ADR). **뒤집으려면 새 ADR을 쓴다** |
-| `docs/experiments.md` | 핵심 가정 검증 실험 기록 (E-001~E-007, E-006은 보류). 실험 코드는 로컬 `experiments/` (git 제외) |
+| `docs/archive/experiments.md` | 핵심 가정 검증 실험 기록 (E-001~E-007, E-006은 보류). 실험 코드는 로컬 `experiments/` (git 제외) |
 | `server/` | Fastify 서버 (TypeScript). `src/`에 config·artifacts·machine·store·sessions·launcher·orchestrator·notify·toast·ui·projects·open-ui·open-ui-main·index |
 | `web/` | React + Vite UI. `src/`에 App·api·components(TaskCard·Timeline·ProjectForm) |
 | `hooks/stop.js` | Stop 훅 — 세션 Stop 시 서버 `/hook/stop`에 long-poll |
@@ -45,7 +45,7 @@ npm start      # 빌드 산출물 실행 (node server/dist/index.js)
 
 - 사용자와는 한국어로. 코드 식별자·경로는 원문 그대로.
 - **커밋·푸시는 사용자가 요청할 때만.**
-- 실험 코드(`experiments/`)는 커밋하지 않는다. 결과는 `docs/experiments.md`에 기록한다.
+- 실험 코드(`experiments/`)는 커밋하지 않는다. 결과는 `docs/archive/experiments.md`에 기록한다.
 - 새 결정은 `docs/decisions/NNNN-*.md`로 남기고, 관련 Q-n은 OPEN_QUESTIONS에서 해소 표시.
 - 기능을 추가·변경하면 FEATURES.md의 ID와 상태를 함께 갱신.
 - Windows 우선: 경로·프로세스·줄바꿈(`.bat`은 CRLF)을 Windows 기준으로 생각한다.
