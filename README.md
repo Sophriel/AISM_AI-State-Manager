@@ -31,12 +31,22 @@ scripts\open_ui.bat         # UI 창 — 원하는 만큼 여러 개
 
    ![프로젝트 선택](docs/screenshots/1.png)
 
+2. PLANNER 창에서 작업을 설명하면 PLANNER가 계획 작성. 결정이 필요하면 사용자를 호출함.
+
    ![새 작업 화면과 PLANNER 터미널](docs/screenshots/2.png)
 
-2. PLANNER 창에서 작업을 설명하면 PLANNER가 계획 작성. 결정이 필요하면 사용자를 호출함.
 3. VERIFIER가 계획 검증. REVISE면 PLANNER가 계획을 고쳐 다시 검증(5판째부터는 REVISE마다 사용자 중간 검토).
+
+   ![VERIFIER 계획 검증](docs/screenshots/3.png)
+
 4. 검증을 통과하면 PLANNER가 TODO 작성, CODER가 착수 전 검토. REVISE면 PLANNER가 TODO 수정.
+
+   ![CODER 착수 전 검토](docs/screenshots/4.png)
+
 5. 검토를 통과하면 사용자가 구현 지시, CODER가 구현. 막히면(BLOCKED) PLANNER로 돌아감.
+
+   ![구현 지시 대기](docs/screenshots/5.png)
+
 6. 구현이 끝나면 PLANNER가 결과를 검토하고 CODER가 커밋 계획 작성, Windows 토스트로 알림.
 7. 사용자가 테스트 후 커밋 허가하면 CODER가 커밋(push는 직접). 테스트 피드백이 있으면 PLANNER가 Note로 정리해 다음 버전 계획으로 이어감.
 8. UI의 **작업 종료**로 작업 마무리.
