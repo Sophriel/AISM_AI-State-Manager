@@ -27,9 +27,18 @@ scripts\open_ui.bat         # UI 창 — 원하는 만큼 여러 개
 
 ## 사용 방법
 
+프로젝트를 고르고 **새 작업** → 계획·검증·구현 자동 진행 → 테스트 후 커밋.
+
+<details>
+<summary>단계별 설명 보기</summary>
+
 1. UI에서 프로젝트를 고르고(처음이면 **프로젝트 추가**로 등록) **새 작업** 클릭 — PLANNER 세션이 새 터미널 창에 뜸.
 
    ![프로젝트 선택](docs/screenshots/1.png)
+
+   - **1-1. 기존 폴더로 시작**: 프로젝트의 `.claude/plans` 폴더에서 `plan-v1.md`가 있는 작업 폴더 목록을 불러옴(다른 작업이 쓰는 폴더는 제외).
+
+     ![기존 폴더로 시작](docs/screenshots/1-1.png)
 
 2. PLANNER 창에서 작업을 설명하면 PLANNER가 계획 작성. 결정이 필요하면 사용자를 호출함.
 
@@ -50,6 +59,8 @@ scripts\open_ui.bat         # UI 창 — 원하는 만큼 여러 개
 6. 구현이 끝나면 PLANNER가 결과를 검토하고 CODER가 커밋 계획 작성, Windows 토스트로 알림.
 7. 사용자가 테스트 후 커밋 허가하면 CODER가 커밋(push는 직접). 테스트 피드백이 있으면 PLANNER가 Note로 정리해 다음 버전 계획으로 이어감.
 8. UI의 **작업 종료**로 작업 마무리.
+
+</details>
 
 <details>
 <summary>워크플로우 전체 보기</summary>
