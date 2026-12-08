@@ -32,11 +32,11 @@ scripts\open_ui.bat         # UI 창 — 원하는 만큼 여러 개
 <details>
 <summary>단계별 설명 보기</summary>
 
-1. UI에서 프로젝트를 고르고(처음이면 **프로젝트 추가**로 등록) **새 작업** 클릭 — PLANNER 세션이 새 터미널 창에 뜸.
+1. UI에서 프로젝트를 고르고(처음이면 **프로젝트 추가**로 등록) **새 작업** 클릭 — 작업 화면이 열림. PLANNER 모델을 고른 뒤 **PLANNER 세션 시작**을 누르면 PLANNER 세션이 새 터미널 창에 뜸.
 
    ![프로젝트 선택](docs/screenshots/1.png)
 
-   - **1-1. 기존 폴더로 시작**: 프로젝트의 `.claude/plans` 폴더에서 `plan-v1.md`가 있는 작업 폴더 목록을 불러옴(다른 작업이 쓰는 폴더는 제외).
+   - **1-1. 기존 폴더로 시작**: 프로젝트의 `.claude/plans` 폴더에서 `plan-v1.md`가 있는 작업 폴더 목록을 불러옴(다른 작업이 쓰는 폴더는 제외). 기존 폴더로 시작해도 PLANNER 창은 **PLANNER 세션 시작**을 눌러야 뜸.
 
      ![기존 폴더로 시작](docs/screenshots/1-1.png)
 
