@@ -361,6 +361,7 @@ describe("시나리오 (launcher·파일 주입)", () => {
     // Step 0 — 새 작업.
     const r0 = orchestrator.newTask("EWE");
     expect(r0.ok).toBe(true);
+    orchestrator.relaunch(r0.taskId!, "planner", "new");
     const task = store.state.tasks[r0.taskId!]!;
     expect(task.project).toBe("EWE");
     expect(task.folder).toBeNull();
@@ -430,6 +431,7 @@ describe("T10 시나리오 (W1·W4·W5·W6)", () => {
 
     const r0 = orchestrator.newTask("EWE");
     expect(r0.ok).toBe(true);
+    orchestrator.relaunch(r0.taskId!, "planner", "new");
     const task = store.state.tasks[r0.taskId!]!;
     const planKey = task.assigned.planner!;
     expect(sessions.stateOf(planKey)).toBe("unbound");
@@ -462,11 +464,13 @@ describe("T10 시나리오 (W1·W4·W5·W6)", () => {
 
     const rA = orchestrator.newTask("EWE");
     expect(rA.ok).toBe(true);
+    orchestrator.relaunch(rA.taskId!, "planner", "new");
     const planKeyA = store.state.tasks[rA.taskId!]!.assigned.planner!;
     orchestrator.closeTask(rA.taskId!);
 
     const rB = orchestrator.newTask("EWE");
     expect(rB.ok).toBe(true);
+    orchestrator.relaunch(rB.taskId!, "planner", "new");
     const taskB = store.state.tasks[rB.taskId!]!;
     expect(taskB.folder).toBeNull();
     expect(taskB.assigned.planner).not.toBe(planKeyA);
@@ -540,6 +544,7 @@ describe("T10 시나리오 (W1·W4·W5·W6)", () => {
     // 새 작업 (folder null, PLANNER unbound).
     const r0 = orchestrator.newTask("EWE");
     expect(r0.ok).toBe(true);
+    orchestrator.relaunch(r0.taskId!, "planner", "new");
     const task = store.state.tasks[r0.taskId!]!;
     const planKey = task.assigned.planner!;
     expect(sessions.stateOf(planKey)).toBe("unbound");
@@ -1020,6 +1025,7 @@ describe("T10 시나리오 (W1·W4·W5·W6)", () => {
     orchestrator.closeTask(taskA.id);
     const rB = orchestrator.newTask("EWE");
     expect(rB.ok).toBe(true);
+    orchestrator.relaunch(rB.taskId!, "planner", "new");
     const taskB = store.state.tasks[rB.taskId!]!;
     expect(taskB.record.notified).toEqual([]);
     expect(taskB.record.instructed).toEqual([]);
@@ -3000,6 +3006,7 @@ describe("newTask folder 지정 (N2 — 기존 plan 폴더로 시작)", () => {
     const r = orchestrator.newTask("EWE", "261111-alpha");
     expect(r.ok).toBe(true);
     expect(r.status).toBe(200);
+    orchestrator.relaunch(r.taskId!, "planner", "new");
     const task = store.state.tasks[r.taskId!];
     expect(task.folder).toBe("261111-alpha");
     const key = task.assigned.planner!;
@@ -3007,7 +3014,8 @@ describe("newTask folder 지정 (N2 — 기존 plan 폴더로 시작)", () => {
     expect(store.state.sessions[key].folder).toBe("261111-alpha");
     const bindEvents = store.readTaskEvents(task.id).filter((e) => e.type === "bind");
     expect(bindEvents).toHaveLength(1);
-    expect(bindEvents[0]).toMatchObject({ type: "bind", folder: "261111-alpha", sessionKey: key });
+    expect(bindEvents[0]).toMatchObject({ type: "bind", folder: "261111-alpha" });
+    expect(bindEvents[0].sessionKey).toBeUndefined();
     expect(launchCalls.at(-1)?.folder).toBe("261111-alpha");
     env.cleanup();
   });
@@ -3282,6 +3290,7 @@ describe("setEndpoint (역할별 엔드포인트 선택)", () => {
     const { orchestrator, store } = env;
     const r0 = orchestrator.newTask("EWE");
     expect(r0.ok).toBe(true);
+    orchestrator.relaunch(r0.taskId!, "planner", "new");
     const ev = store.readTaskEvents(r0.taskId!).filter((e) => e.type === "launch");
     expect(ev).toHaveLength(1);
     expect(ev[0]).toMatchObject({ role: "planner", endpoint: "cloud" });
@@ -3659,6 +3668,71 @@ describe("G1 상태 뷰 — modes·held·displayStatus", () => {
     expect(state.displayStatus).toBeNull();
     expect(state.held).toBeNull();
     expect(state.modes).toEqual({ planner: "auto", verifier: "auto", coder: "manual" });
+    env.cleanup();
+  });
+});
+
+describe("newTask without auto launch", () => {
+  it("(a) newTask는 launch하지 않음 — assigned.planner null, launch 호출 0회", () => {
+    const env = setup();
+    const { orchestrator, store, launchCalls } = env;
+    const r = orchestrator.newTask("EWE");
+    expect(r.ok).toBe(true);
+    const task = store.state.tasks[r.taskId!];
+    expect(task.assigned.planner).toBeNull();
+    expect(launchCalls).toHaveLength(0);
+    env.cleanup();
+  });
+
+  it("(b) setEndpoint 후 relaunch — launch endpoint가 선택한 값", () => {
+    const env = setup();
+    const { orchestrator, launchCalls } = env;
+    const r = orchestrator.newTask("EWE");
+    expect(r.ok).toBe(true);
+    const id = r.taskId!;
+    expect(orchestrator.setEndpoint(id, "planner", "local")).toEqual({ ok: true, status: 200 });
+    const rel = orchestrator.relaunch(id, "planner", "new");
+    expect(rel.ok).toBe(true);
+    expect(launchCalls.at(-1)?.endpoint).toBe("local");
+    env.cleanup();
+  });
+
+  it("(c) folder 지정 newTask — 세션 없이 bind, relaunch 시 working + launch folder", () => {
+    const env = setup();
+    const { orchestrator, store, sessions, launchCalls, plansDir } = env;
+    fs.mkdirSync(path.join(plansDir, "261111-alpha"), { recursive: true });
+    fs.writeFileSync(path.join(plansDir, "261111-alpha", "plan-v1.md"), "Status: DRAFT\n");
+    const r = orchestrator.newTask("EWE", "261111-alpha");
+    expect(r.ok).toBe(true);
+    const id = r.taskId!;
+    const task = store.state.tasks[id];
+    expect(task.folder).toBe("261111-alpha");
+    expect(launchCalls).toHaveLength(0);
+    const bindEvents = store.readTaskEvents(id).filter((e) => e.type === "bind");
+    expect(bindEvents).toHaveLength(1);
+    expect(bindEvents[0].sessionKey).toBeUndefined();
+    const rel = orchestrator.relaunch(id, "planner", "new");
+    expect(rel.ok).toBe(true);
+    const key = task.assigned.planner!;
+    expect(sessions.stateOf(key)).toBe("working");
+    expect(launchCalls.at(-1)?.folder).toBe("261111-alpha");
+    env.cleanup();
+  });
+
+  it("(d) 첫 relaunch 이벤트에는 relaunch 키 없음, 두 번째에는 relaunch: true", () => {
+    const env = setup();
+    const { orchestrator, store } = env;
+    const r = orchestrator.newTask("EWE");
+    expect(r.ok).toBe(true);
+    const id = r.taskId!;
+    expect(orchestrator.relaunch(id, "planner", "new").ok).toBe(true);
+    const evs1 = store.readTaskEvents(id).filter((e) => e.type === "launch");
+    expect(evs1).toHaveLength(1);
+    expect(evs1[0].relaunch).toBeUndefined();
+    expect(orchestrator.relaunch(id, "planner", "new").ok).toBe(true);
+    const evs2 = store.readTaskEvents(id).filter((e) => e.type === "launch");
+    expect(evs2).toHaveLength(2);
+    expect(evs2[1].relaunch).toBe(true);
     env.cleanup();
   });
 });

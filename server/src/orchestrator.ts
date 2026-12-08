@@ -562,12 +562,14 @@ export class Orchestrator {
     return { ok: true, status: 200 };
   }
 
-  // bind Action — task·세션에 folder 기록.
-  private bindTask(task: Task, folder: string, senderKey: string): void {
+  // bind Action — task·세션에 folder 기록. senderKey null이면 세션 없이 바인딩 (세션 folder 기록·bind 이벤트 sessionKey 생략).
+  private bindTask(task: Task, folder: string, senderKey: string | null): void {
     task.folder = folder;
-    const info = this.store.state.sessions[senderKey];
-    if (info) info.folder = folder;
-    this.store.appendTaskEvent(task.id, { type: "bind", folder, sessionKey: senderKey });
+    if (senderKey !== null) {
+      const info = this.store.state.sessions[senderKey];
+      if (info) info.folder = folder;
+    }
+    this.store.appendTaskEvent(task.id, { type: "bind", folder, ...(senderKey !== null ? { sessionKey: senderKey } : {}) });
   }
 
   // undeliverable Action — task.undelivered에 추가 + SSE notify.
@@ -816,7 +818,7 @@ export class Orchestrator {
   }
 
   // POST /api/tasks/new — folder 없으면 같은 프로젝트에 미바인딩(folder null) 작업이 있으면 409.
-  // folder 있으면 그 폴더에 바로 바인딩해 시작 (N2) — D10 검사는 하지 않는다.
+  // folder 있으면 그 폴더에 바로 바인딩 (N2) — D10 검사는 하지 않는다. 자동 실행은 하지 않고 작업 화면의 "PLANNER 세션 시작"(relaunch)으로 띄운다.
   newTask(project: string, folder?: string): { ok: boolean; status: number; error?: string; taskId?: string } {
     if (folder === undefined) {
       if (Object.values(this.store.state.tasks).some((t) => t.project === project && t.folder === null))
@@ -833,21 +835,7 @@ export class Orchestrator {
     const id = makeTaskId(new Date(), crypto.randomBytes(2).toString("hex"));
     const task = newTask(id, project, Date.now());
     this.store.state.tasks[id] = task;
-    const endpoint = this.effectiveEndpoint(task, "planner");
-    const result = this.launch({
-      config: this.config,
-      project,
-      role: "planner",
-      folder: folder ?? null,
-      aismRoot: this.aismRoot,
-      store: this.store,
-      task: id,
-      endpoint,
-    });
-    this.sessions.register(result.sessionKey, folder !== undefined ? "working" : "unbound");
-    this.assign(task, "planner", result.sessionKey);
-    if (folder !== undefined) this.bindTask(task, folder, result.sessionKey);
-    this.store.appendSessionEvent(result.sessionKey, { type: "launch", role: "planner", sessionKey: result.sessionKey, endpoint });
+    if (folder !== undefined) this.bindTask(task, folder, null);
     this.store.save();
     this.broadcastTask(task);
     this.broadcastLobby();
@@ -949,7 +937,7 @@ export class Orchestrator {
       role,
       sessionKey: result.sessionKey,
       endpoint,
-      relaunch: true,
+      ...(assignedKey !== null ? { relaunch: true } : {}),
       ...(mode === "resume" ? { resume: true } : {}),
       ...(pendingText ? { instruction: pendingText.slice(0, EVENT_TEXT_MAX) } : {}),
     });
