@@ -254,6 +254,7 @@ function App() {
             planDisplay={state ? state.assignedDisplay.planner : null}
             verifyDisplay={state ? state.assignedDisplay.verifier : null}
             coderDisplay={state ? state.assignedDisplay.coder : null}
+            plannerAssigned={state?.task?.assigned.planner != null}
           />
 
           <div className="controls">
@@ -308,7 +309,7 @@ function App() {
                   <option value="manual">수동</option>
                 </select>
                 <button type="button" onClick={() => handleRelaunch(r, "new")} disabled={busy || !canRelaunch(state, r)}>
-                  {ROLE_LABEL[r]} 다시 띄우기
+                  {ROLE_LABEL[r]} {state?.task?.assigned[r] == null ? "세션 시작" : "다시 띄우기"}
                 </button>
                 <button type="button" onClick={() => handleRelaunch(r, "resume")} disabled={busy || !canResume(state, r)}>
                   {ROLE_LABEL[r]} 이어서 띄우기

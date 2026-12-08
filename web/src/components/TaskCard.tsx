@@ -70,6 +70,7 @@ interface Props {
   planDisplay: Display | null;
   verifyDisplay: Display | null;
   coderDisplay: Display | null;
+  plannerAssigned: boolean;
 }
 
 // Commit 칸 — 서버 orchestrator.ts:691과 같은 판정: git 아님·계획 없음 → "—", commitDoneT === 최신 todo → "완료", 그 외 "계획".
@@ -81,7 +82,7 @@ function commitLabel(state: State | null): string {
   return isCommitDone(state) ? "완료" : "계획";
 }
 
-function TaskCard({ state, planDisplay, verifyDisplay, coderDisplay }: Props) {
+function TaskCard({ state, planDisplay, verifyDisplay, coderDisplay, plannerAssigned }: Props) {
   const task = state?.task ?? null;
   const snap = state?.snapshot ?? null;
   const pa = state?.pendingAction ?? null;
@@ -136,7 +137,11 @@ function TaskCard({ state, planDisplay, verifyDisplay, coderDisplay }: Props) {
       )}
       {pa && (
         <div className="pending-action">
-          <span className="pending-text">{pendingActionText(pa)}</span>
+          <span className="pending-text">
+            {!plannerAssigned && ["describe", "draft", "decision", "gate", "todo-gate"].includes(pa.kind)
+              ? "PLANNER 모델을 고른 뒤 'PLANNER 세션 시작'을 누르세요"
+              : pendingActionText(pa)}
+          </span>
           {(pa.kind === "deliver" || pa.kind === "pass") && (
             <button
               type="button"
