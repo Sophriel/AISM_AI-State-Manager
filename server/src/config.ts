@@ -5,10 +5,24 @@ import { fileURLToPath } from "node:url";
 
 export const PERMISSION_MODES = ["default", "acceptEdits", "auto", "plan", "bypassPermissions"] as const;
 
+export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
+export type EffortLevel = (typeof EFFORT_LEVELS)[number];
+
+export const AUTO_COMPACT_MIN = 10000;
+export const AUTO_COMPACT_MAX = 1000000;
+
 export interface RoleConfig {
   endpoint: string;
   prompt: string[];
   permissionMode?: (typeof PERMISSION_MODES)[number];
+  autoCompactWindow?: number;
+  effort?: EffortLevel;
+}
+
+// POST /api/settings 역할 파라미터 — null = 지정 안 함(키 삭제).
+export interface RoleParams {
+  autoCompactWindow: number | null;
+  effort: EffortLevel | null;
 }
 
 export interface ProjectConfig {
@@ -37,6 +51,7 @@ export const MANAGED_ENV = [
   "ANTHROPIC_AUTH_TOKEN",
   "ANTHROPIC_MODEL",
   "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
+  "CLAUDE_CODE_EFFORT_LEVEL", // effort — --effort·settings의 effortLevel보다 우선
 ];
 
 // 레포 루트 — server/src/config.ts(tsx)와 server/dist/config.js(빌드) 모두 두 단계 위가 루트.
@@ -69,7 +84,7 @@ const OPTIONAL_TOP_KEYS = ["toast", "window"] as const;
 const NUM_KEYS = ["port", "confirmFromVersion", "maxConsecutiveBlocks", "parkLimitSec", "hookTimeoutSec"] as const;
 const ROLE_NAMES = ["planner", "verifier", "coder"] as const;
 const PROJECT_KEYS = ["root", "plansDir", "protectedPaths", "roleOverlay"] as const;
-const ROLE_CFG_KEYS = ["endpoint", "prompt", "permissionMode"] as const;
+const ROLE_CFG_KEYS = ["endpoint", "prompt", "permissionMode", "autoCompactWindow", "effort"] as const;
 
 export function loadConfig(configPath: string): AismConfig {
   let raw: string;
@@ -199,6 +214,14 @@ export function loadConfig(configPath: string): AismConfig {
           ) {
             problems.push(`${p}.permissionMode: 허용 값 아님 (${PERMISSION_MODES.join(", ")})`);
           }
+          if ("autoCompactWindow" in rc) {
+            const v = rc.autoCompactWindow;
+            if (!Number.isInteger(v) || (v as number) < AUTO_COMPACT_MIN || (v as number) > AUTO_COMPACT_MAX)
+              problems.push(`${p}.autoCompactWindow: ${AUTO_COMPACT_MIN}~${AUTO_COMPACT_MAX} 정수여야 함`);
+          }
+          if ("effort" in rc && !(EFFORT_LEVELS as readonly string[]).includes(rc.effort as string)) {
+            problems.push(`${p}.effort: 허용 값 아님 (${EFFORT_LEVELS.join(", ")})`);
+          }
           // 교차 검사 — 타입이 맞을 때만 (같은 원인의 중복 메시지를 피한다).
           if (typeof rc.endpoint === "string" && isObj(endpoints) && !(rc.endpoint in endpoints)) {
             problems.push(`${p}.endpoint: endpoints에 없음 (${rc.endpoint})`);
@@ -231,6 +254,32 @@ export function loadConfig(configPath: string): AismConfig {
   }
 
   return data as AismConfig;
+}
+
+// POST /api/settings roles 검증 — 키는 정확히 planner·verifier·coder 3개, 각 값은 autoCompactWindow·effort 둘 다 존재(null 허용).
+export function parseRoleParams(
+  v: unknown,
+): { ok: true; value: Record<"planner" | "verifier" | "coder", RoleParams> } | { ok: false; error: string } {
+  if (!isObj(v)) return { ok: false, error: "roles: 객체여야 함" };
+  for (const k of Object.keys(v)) {
+    if (!(ROLE_NAMES as readonly string[]).includes(k)) return { ok: false, error: `roles.${k}: 정의되지 않은 키` };
+  }
+  const value = {} as Record<"planner" | "verifier" | "coder", RoleParams>;
+  for (const role of ROLE_NAMES) {
+    if (!(role in v)) return { ok: false, error: `roles.${role}: 없음` };
+    const rv = v[role];
+    if (!isObj(rv)) return { ok: false, error: `roles.${role}: 객체여야 함` };
+    if (!("autoCompactWindow" in rv) || !("effort" in rv))
+      return { ok: false, error: `roles.${role}: autoCompactWindow·effort 키 필요` };
+    const acw = rv.autoCompactWindow;
+    if (acw !== null && (!Number.isInteger(acw) || (acw as number) < AUTO_COMPACT_MIN || (acw as number) > AUTO_COMPACT_MAX))
+      return { ok: false, error: `roles.${role}.autoCompactWindow: ${AUTO_COMPACT_MIN}~${AUTO_COMPACT_MAX} 정수 또는 null이어야 함` };
+    const eff = rv.effort;
+    if (eff !== null && !(EFFORT_LEVELS as readonly string[]).includes(eff as string))
+      return { ok: false, error: `roles.${role}.effort: 허용 값 아님 (${EFFORT_LEVELS.join(", ")}) 또는 null` };
+    value[role] = { autoCompactWindow: acw as number | null, effort: eff as EffortLevel | null };
+  }
+  return { ok: true, value };
 }
 
 // 설정 파일 갱신 (M3 §3 D) — 읽기 → mutate → 2칸 들여쓰기·원본 줄바꿈으로 임시 파일 → (validate면) loadConfig로 검증 → rename.

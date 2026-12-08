@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it, expect } from "vitest";
-import { AISM_ROOT, MANAGED_ENV, loadConfig, saveWindowSize, updateConfigFile } from "./config.js";
+import { AISM_ROOT, MANAGED_ENV, loadConfig, parseRoleParams, saveWindowSize, updateConfigFile } from "./config.js";
 
 const examplePath = path.join(AISM_ROOT, "aism.config.example.json");
 const example = loadConfig(examplePath);
@@ -38,12 +38,13 @@ describe("config", () => {
     expect(example.hookTimeoutSec).toBe(3600);
   });
 
-  it("MANAGED_ENV는 관리 대상 4변수", () => {
+  it("MANAGED_ENV는 관리 대상 5변수", () => {
     expect(MANAGED_ENV).toEqual([
       "ANTHROPIC_BASE_URL",
       "ANTHROPIC_AUTH_TOKEN",
       "ANTHROPIC_MODEL",
       "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
+      "CLAUDE_CODE_EFFORT_LEVEL",
     ]);
   });
 
@@ -157,6 +158,69 @@ describe("config", () => {
       roles: { ...example.roles, planner: { ...example.roles.planner, permissionMode: "yolo" } },
     };
     expect(() => loadConfig(writeTemp(bad))).toThrow(/roles\.planner\.permissionMode: 허용 값 아님/);
+  });
+
+  it("역할에 autoCompactWindow·effort 있으면 로드 성공", () => {
+    const ok = {
+      ...example,
+      roles: { ...example.roles, planner: { ...example.roles.planner, autoCompactWindow: 300000, effort: "max" } },
+    };
+    const loaded = loadConfig(writeTemp(ok));
+    expect(loaded.roles.planner.autoCompactWindow).toBe(300000);
+    expect(loaded.roles.planner.effort).toBe("max");
+  });
+
+  it("역할 effort가 허용 값이 아니면 throw", () => {
+    const bad = {
+      ...example,
+      roles: { ...example.roles, planner: { ...example.roles.planner, effort: "ultra" } },
+    };
+    expect(() => loadConfig(writeTemp(bad))).toThrow(/roles\.planner\.effort: 허용 값 아님/);
+  });
+
+  it("역할 autoCompactWindow가 범위 밖·비정수면 throw", () => {
+    for (const v of [5000, 1.5]) {
+      const bad = {
+        ...example,
+        roles: { ...example.roles, planner: { ...example.roles.planner, autoCompactWindow: v } },
+      };
+      expect(() => loadConfig(writeTemp(bad))).toThrow(/roles\.planner\.autoCompactWindow: 10000~1000000 정수여야 함/);
+    }
+  });
+
+  it("parseRoleParams — 정상(null 포함) 통과, 역할 누락·추가 키·effort 잘못 실패", () => {
+    const ok = parseRoleParams({
+      planner: { autoCompactWindow: 300000, effort: "max" },
+      verifier: { autoCompactWindow: null, effort: null },
+      coder: { autoCompactWindow: 10000, effort: "low" },
+    });
+    expect(ok.ok).toBe(true);
+    if (ok.ok) {
+      expect(ok.value.planner).toEqual({ autoCompactWindow: 300000, effort: "max" });
+      expect(ok.value.verifier).toEqual({ autoCompactWindow: null, effort: null });
+    }
+
+    const missing = parseRoleParams({
+      planner: { autoCompactWindow: null, effort: null },
+      verifier: { autoCompactWindow: null, effort: null },
+    });
+    expect(missing.ok).toBe(false);
+
+    const extra = parseRoleParams({
+      planner: { autoCompactWindow: null, effort: null },
+      verifier: { autoCompactWindow: null, effort: null },
+      coder: { autoCompactWindow: null, effort: null },
+      foo: { autoCompactWindow: null, effort: null },
+    });
+    expect(extra.ok).toBe(false);
+
+    const badEffort = parseRoleParams({
+      planner: { autoCompactWindow: null, effort: "ultra" },
+      verifier: { autoCompactWindow: null, effort: null },
+      coder: { autoCompactWindow: null, effort: null },
+    });
+    expect(badEffort.ok).toBe(false);
+    if (!badEffort.ok) expect(badEffort.error).toContain("roles.planner.effort");
   });
 
   it("prompt 파일이 없으면 throw", () => {

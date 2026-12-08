@@ -42,6 +42,7 @@ function makeConfig(): AismConfig {
         ANTHROPIC_AUTH_TOKEN: "local",
         ANTHROPIC_MODEL: "Qwen3.8-27B-NVFP4-MTP-LOW",
         CLAUDE_CODE_AUTO_COMPACT_WINDOW: "200000",
+        CLAUDE_CODE_EFFORT_LEVEL: "high",
       },
     },
     roles: {
@@ -111,6 +112,7 @@ describe("launchSession", () => {
     expect(envBat).toContain("\r\n");
     expect(envBat).toContain('set "ANTHROPIC_BASE_URL="');
     expect(envBat).toContain('set "CLAUDE_CODE_AUTO_COMPACT_WINDOW="');
+    expect(envBat).toContain('set "CLAUDE_CODE_EFFORT_LEVEL="');
     expect(envBat).not.toContain("http://127.0.0.1:8080"); // cloud — local 변수 없음
     expect(envBat).toContain("set \"AISM_PORT=4400\"");
     expect(envBat).toContain(`set "AISM_SESSION_KEY=${sessionKey}"`);
@@ -163,6 +165,7 @@ describe("launchSession", () => {
     expect(envBat).toContain('set "ANTHROPIC_AUTH_TOKEN=local"');
     expect(envBat).toContain('set "ANTHROPIC_MODEL=Qwen3.8-27B-NVFP4-MTP-LOW"');
     expect(envBat).toContain('set "CLAUDE_CODE_AUTO_COMPACT_WINDOW=200000"');
+    expect(envBat).toContain('set "CLAUDE_CODE_EFFORT_LEVEL=high"');
     // prompt.md는 verifier 역할 프롬프트.
     const prompt = fs.readFileSync(path.join(dir, "prompt.md"), "utf8");
     expect(prompt).toContain("VERIFIER PROMPT CONTENT");
@@ -281,6 +284,8 @@ describe("launchSession", () => {
     expect(envBat).toContain('set "ANTHROPIC_BASE_URL="'); // 관리 변수 비움 줄
     expect(envBat).not.toContain("http://127.0.0.1:8080"); // local 값 없음
     expect(envBat).not.toContain('set "ANTHROPIC_AUTH_TOKEN=local"');
+    expect(envBat).toContain('set "CLAUDE_CODE_EFFORT_LEVEL="'); // cloud는 effort 비움
+    expect(envBat).not.toContain('set "CLAUDE_CODE_EFFORT_LEVEL=high"');
   });
 
   it("endpoint 지정 — 기본 cloud 역할에 local → local 묶음 set 줄", () => {
@@ -322,6 +327,55 @@ describe("launchSession", () => {
 
     const envBat = fs.readFileSync(path.join(dir, "env.bat"), "utf8");
     expect(envBat).toContain('set "ANTHROPIC_BASE_URL=http://127.0.0.1:8080"'); // 역할 기본(local) 묶음
+  });
+
+  it("역할 값이 엔드포인트 묶음을 덮어씀 — 역할 set 줄이 묶음 set 줄 뒤, AISM_PORT 앞", () => {
+    const config = makeConfig();
+    config.roles.verifier.effort = "low";
+    config.roles.verifier.autoCompactWindow = 500000;
+    const { dir } = launchSession({
+      config,
+      project: "EWE",
+      role: "verifier", // 기본 local — 묶음에 CLAUDE_CODE_EFFORT_LEVEL=high, AUTO_COMPACT_WINDOW=200000
+      folder: "261111-alpha",
+      aismRoot,
+      task: null,
+      spawn: () => {},
+      now: NOW,
+      hex: "b7c8",
+    });
+
+    const envBat = fs.readFileSync(path.join(dir, "env.bat"), "utf8");
+    const iHigh = envBat.indexOf('set "CLAUDE_CODE_EFFORT_LEVEL=high"');
+    const iLow = envBat.indexOf('set "CLAUDE_CODE_EFFORT_LEVEL=low"');
+    const i200k = envBat.indexOf('set "CLAUDE_CODE_AUTO_COMPACT_WINDOW=200000"');
+    const i500k = envBat.indexOf('set "CLAUDE_CODE_AUTO_COMPACT_WINDOW=500000"');
+    const iPort = envBat.indexOf('set "AISM_PORT=');
+    expect(iHigh).toBeGreaterThan(-1);
+    expect(i200k).toBeGreaterThan(-1);
+    expect(iLow).toBeGreaterThan(iHigh);
+    expect(i500k).toBeGreaterThan(i200k);
+    expect(iLow).toBeLessThan(iPort);
+    expect(i500k).toBeLessThan(iPort);
+  });
+
+  it("역할 값 없음 — 역할 set 줄 없음", () => {
+    const config = makeConfig();
+    const { dir } = launchSession({
+      config,
+      project: "EWE",
+      role: "verifier",
+      folder: "261111-alpha",
+      aismRoot,
+      task: null,
+      spawn: () => {},
+      now: NOW,
+      hex: "d9e0",
+    });
+
+    const envBat = fs.readFileSync(path.join(dir, "env.bat"), "utf8");
+    expect(envBat).not.toContain('set "CLAUDE_CODE_EFFORT_LEVEL=low"');
+    expect(envBat).not.toContain('set "CLAUDE_CODE_AUTO_COMPACT_WINDOW=500000"');
   });
 
   it("firstInstruction — prompt.md 헤더 마지막 줄 'First instruction: …', 없으면 그 줄 없음 (M2 polish §3 B)", () => {

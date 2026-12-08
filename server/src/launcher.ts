@@ -99,10 +99,12 @@ export function launchSession(opts: LaunchOptions): { sessionKey: string; dir: s
   };
   fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify(settings, null, 2) + "\n");
 
-  // env.bat (CRLF) — 관리 변수 비움 → 역할 엔드포인트 묶음 → AISM_PORT·AISM_SESSION_KEY → cd /d.
+  // env.bat (CRLF) — 관리 변수 비움 → 역할 엔드포인트 묶음 → 역할 값(autoCompactWindow·effort) → AISM_PORT·AISM_SESSION_KEY → cd /d.
   const envLines = ["@echo off"];
   for (const v of MANAGED_ENV) envLines.push(`set "${v}="`);
   for (const [k, val] of Object.entries(endpoint)) envLines.push(`set "${k}=${val}"`);
+  if (roleCfg.autoCompactWindow !== undefined) envLines.push(`set "CLAUDE_CODE_AUTO_COMPACT_WINDOW=${roleCfg.autoCompactWindow}"`);
+  if (roleCfg.effort !== undefined) envLines.push(`set "CLAUDE_CODE_EFFORT_LEVEL=${roleCfg.effort}"`);
   envLines.push(`set "AISM_PORT=${config.port}"`);
   envLines.push(`set "AISM_SESSION_KEY=${sessionKey}"`);
   envLines.push(`cd /d "${projectCfg.root}"`);
