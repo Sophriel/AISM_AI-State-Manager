@@ -201,15 +201,28 @@ export function proceed(taskId: string): Promise<void> {
   return postJson("/api/tasks/proceed", { task: taskId });
 }
 
-// 설정 — Stop 훅 최대 대기(분) (G2).
-export async function getSettings(): Promise<{ hookWaitMin: number }> {
-  const res = await fetch("/api/settings");
-  if (!res.ok) throw new Error(`GET /api/settings → ${res.status}`);
-  return (await res.json()) as { hookWaitMin: number };
+// 역할별 세션 파라미터 (G-11) — effort 레벨과 설정 타입.
+export type EffortLevel = "low" | "medium" | "high" | "xhigh" | "max";
+export const EFFORT_LEVELS: EffortLevel[] = ["low", "medium", "high", "xhigh", "max"];
+export type RoleName = "planner" | "verifier" | "coder";
+export interface RoleParams {
+  autoCompactWindow: number | null;
+  effort: EffortLevel | null;
+}
+export interface Settings {
+  hookWaitMin: number;
+  roles: Record<RoleName, RoleParams>;
 }
 
-export function saveSettings(hookWaitMin: number): Promise<void> {
-  return postJson("/api/settings", { hookWaitMin });
+// 설정 — Stop 훅 최대 대기(분) + 역할별 세션 파라미터 (G2, G-11).
+export async function getSettings(): Promise<Settings> {
+  const res = await fetch("/api/settings");
+  if (!res.ok) throw new Error(`GET /api/settings → ${res.status}`);
+  return (await res.json()) as Settings;
+}
+
+export function saveSettings(s: Settings): Promise<void> {
+  return postJson("/api/settings", s);
 }
 
 export function closeTask(taskId: string): Promise<void> {

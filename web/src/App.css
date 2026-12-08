@@ -346,6 +346,17 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
+.role-params {
+  width: 100%;
+}
+.role-params th,
+.role-params td {
+  padding: 4px;
+}
+.role-params input,
+.role-params select {
+  width: 100%;
+}
 
 /* 시작 화면 (T9) */
 .start-screen {
