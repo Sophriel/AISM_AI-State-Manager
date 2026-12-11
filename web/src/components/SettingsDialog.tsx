@@ -1,15 +1,23 @@
 // G2 + G-11 — 설정 모달. Stop 훅 최대 대기(분) + 역할별 세션 파라미터를 aism.config.json에 저장.
 import { useEffect, useState } from "react";
-import { EFFORT_LEVELS, getSettings, saveSettings, type EffortLevel, type RoleName } from "../api";
+import {
+  AUTO_COMPACT_MAX,
+  AUTO_COMPACT_MIN,
+  EFFORT_LEVELS,
+  getSettings,
+  saveSettings,
+  type EffortLevel,
+  type Role,
+  type RoleParams,
+} from "../api";
 
-const ROLE_ORDER: RoleName[] = ["planner", "verifier", "coder"];
-const ROLE_LABELS: Record<RoleName, string> = { planner: "PLANNER", verifier: "VERIFIER", coder: "CODER" };
+const ROLE_ORDER: Role[] = ["planner", "verifier", "coder"];
 
 type RoleForm = { compact: string; effort: EffortLevel | "" };
 
 function SettingsDialog({ onClose }: { onClose: () => void }) {
   const [value, setValue] = useState("");
-  const [roles, setRoles] = useState<Record<RoleName, RoleForm>>({
+  const [roles, setRoles] = useState<Record<Role, RoleForm>>({
     planner: { compact: "", effort: "" },
     verifier: { compact: "", effort: "" },
     coder: { compact: "", effort: "" },
@@ -24,11 +32,11 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
       .then((s) => {
         if (!cancelled) {
           setValue(String(s.hookWaitMin));
-          const form = (r: RoleName): RoleForm => ({
+          const form = (r: Role): RoleForm => ({
             compact: s.roles[r].autoCompactWindow === null ? "" : String(s.roles[r].autoCompactWindow),
             effort: s.roles[r].effort ?? "",
           });
-          setRoles({ planner: form("planner"), verifier: form("verifier"), coder: form("coder") });
+          setRoles(Object.fromEntries(ROLE_ORDER.map((r) => [r, form(r)] as const)) as Record<Role, RoleForm>);
           setLoaded(true);
         }
       })
@@ -40,9 +48,14 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
 
   const num = Number(value);
   const compactOk = (c: string) =>
-    c === "" || (Number.isInteger(Number(c)) && Number(c) >= 10000 && Number(c) <= 1000000);
+    c === "" || (Number.isInteger(Number(c)) && Number(c) >= AUTO_COMPACT_MIN && Number(c) <= AUTO_COMPACT_MAX);
   const valid =
     loaded && Number.isInteger(num) && num >= 10 && num <= 120 && ROLE_ORDER.every((r) => compactOk(roles[r].compact));
+
+  const toParams = (r: Role): RoleParams => ({
+    autoCompactWindow: roles[r].compact === "" ? null : Number(roles[r].compact),
+    effort: roles[r].effort === "" ? null : roles[r].effort,
+  });
 
   const save = async () => {
     if (!valid) return;
@@ -51,20 +64,7 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
     try {
       await saveSettings({
         hookWaitMin: num,
-        roles: {
-          planner: {
-            autoCompactWindow: roles.planner.compact === "" ? null : Number(roles.planner.compact),
-            effort: roles.planner.effort === "" ? null : roles.planner.effort,
-          },
-          verifier: {
-            autoCompactWindow: roles.verifier.compact === "" ? null : Number(roles.verifier.compact),
-            effort: roles.verifier.effort === "" ? null : roles.verifier.effort,
-          },
-          coder: {
-            autoCompactWindow: roles.coder.compact === "" ? null : Number(roles.coder.compact),
-            effort: roles.coder.effort === "" ? null : roles.coder.effort,
-          },
-        },
+        roles: Object.fromEntries(ROLE_ORDER.map((r) => [r, toParams(r)] as const)) as Record<Role, RoleParams>,
       });
       onClose();
     } catch (e) {
@@ -74,7 +74,7 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
     }
   };
 
-  const patchRole = (r: RoleName, patch: Partial<RoleForm>) => {
+  const patchRole = (r: Role, patch: Partial<RoleForm>) => {
     setRoles((prev) => ({ ...prev, [r]: { ...prev[r], ...patch } }));
   };
 
@@ -106,12 +106,12 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
           <tbody>
             {ROLE_ORDER.map((r) => (
               <tr key={r}>
-                <td>{ROLE_LABELS[r]}</td>
+                <td>{r.toUpperCase()}</td>
                 <td>
                   <input
                     type="number"
-                    min={10000}
-                    max={1000000}
+                    min={AUTO_COMPACT_MIN}
+                    max={AUTO_COMPACT_MAX}
                     step={1000}
                     placeholder="기본"
                     value={roles[r].compact}

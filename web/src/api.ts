@@ -204,14 +204,15 @@ export function proceed(taskId: string): Promise<void> {
 // 역할별 세션 파라미터 (G-11) — effort 레벨과 설정 타입.
 export type EffortLevel = "low" | "medium" | "high" | "xhigh" | "max";
 export const EFFORT_LEVELS: EffortLevel[] = ["low", "medium", "high", "xhigh", "max"];
-export type RoleName = "planner" | "verifier" | "coder";
+export const AUTO_COMPACT_MIN = 10000;
+export const AUTO_COMPACT_MAX = 1000000;
 export interface RoleParams {
   autoCompactWindow: number | null;
   effort: EffortLevel | null;
 }
 export interface Settings {
   hookWaitMin: number;
-  roles: Record<RoleName, RoleParams>;
+  roles: Record<Role, RoleParams>;
 }
 
 // 설정 — Stop 훅 최대 대기(분) + 역할별 세션 파라미터 (G2, G-11).
