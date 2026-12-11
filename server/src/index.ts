@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import Fastify from "fastify";
 import fastifyStatic from "@fastify/static";
-import { loadConfig, configFilePath, updateConfigFile, parseRoleParams, type AismConfig } from "./config.js";
+import { loadConfig, configFilePath, updateConfigFile, parseRoleParams, applyRoleParams, ROLE_NAMES, type AismConfig } from "./config.js";
 import { handleWindowSize } from "./ui.js";
 import { Store } from "./store.js";
 import { Sessions } from "./sessions.js";
@@ -17,7 +17,7 @@ const publicDir = path.join(here, "..", "public");
 
 // /api/settings 응답 — hookWaitMin + 역할별 파라미터(null = 지정 안 함). GET·POST 같은 형태.
 function settingsPayload(cfg: AismConfig) {
-  const view = (r: "planner" | "verifier" | "coder") => ({
+  const view = (r: (typeof ROLE_NAMES)[number]) => ({
     autoCompactWindow: cfg.roles[r].autoCompactWindow ?? null,
     effort: cfg.roles[r].effort ?? null,
   });
@@ -170,29 +170,17 @@ async function main(): Promise<void> {
     const ok = updateConfigFile(cfgPath, (d) => {
       d.hookTimeoutSec = m * 60;
       d.parkLimitSec = m * 60 - 300;
-      if (parsed !== undefined && parsed.ok) {
+      if (parsed !== undefined) {
         const dr = d.roles as Record<string, Record<string, unknown>>;
-        for (const role of ["planner", "verifier", "coder"] as const) {
-          const p = parsed.value[role];
-          if (p.autoCompactWindow === null) delete dr[role].autoCompactWindow;
-          else dr[role].autoCompactWindow = p.autoCompactWindow;
-          if (p.effort === null) delete dr[role].effort;
-          else dr[role].effort = p.effort;
-        }
+        for (const role of ROLE_NAMES) applyRoleParams(dr[role], parsed.value[role]);
       }
     });
     if (!ok) return reply.code(500).send({ error: "설정 파일 저장 실패" });
     // 메모리 config 갱신 — launcher가 같은 config 객체를 읽으므로 새 세션부터 반영.
     config.hookTimeoutSec = m * 60;
     config.parkLimitSec = m * 60 - 300;
-    if (parsed !== undefined && parsed.ok) {
-      for (const role of ["planner", "verifier", "coder"] as const) {
-        const p = parsed.value[role];
-        if (p.autoCompactWindow === null) delete config.roles[role].autoCompactWindow;
-        else config.roles[role].autoCompactWindow = p.autoCompactWindow;
-        if (p.effort === null) delete config.roles[role].effort;
-        else config.roles[role].effort = p.effort;
-      }
+    if (parsed !== undefined) {
+      for (const role of ROLE_NAMES) applyRoleParams(config.roles[role], parsed.value[role]);
     }
     sessions.setParkLimit(m * 60 - 300);
     return settingsPayload(config);

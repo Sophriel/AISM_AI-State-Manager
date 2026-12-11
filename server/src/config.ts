@@ -11,6 +11,10 @@ export type EffortLevel = (typeof EFFORT_LEVELS)[number];
 export const AUTO_COMPACT_MIN = 10000;
 export const AUTO_COMPACT_MAX = 1000000;
 
+export function isValidAutoCompactWindow(v: unknown): boolean {
+  return Number.isInteger(v) && (v as number) >= AUTO_COMPACT_MIN && (v as number) <= AUTO_COMPACT_MAX;
+}
+
 export interface RoleConfig {
   endpoint: string;
   prompt: string[];
@@ -82,7 +86,7 @@ const TOP_KEYS = [
 const OPTIONAL_TOP_KEYS = ["toast", "window"] as const;
 
 const NUM_KEYS = ["port", "confirmFromVersion", "maxConsecutiveBlocks", "parkLimitSec", "hookTimeoutSec"] as const;
-const ROLE_NAMES = ["planner", "verifier", "coder"] as const;
+export const ROLE_NAMES = ["planner", "verifier", "coder"] as const;
 const PROJECT_KEYS = ["root", "plansDir", "protectedPaths", "roleOverlay"] as const;
 const ROLE_CFG_KEYS = ["endpoint", "prompt", "permissionMode", "autoCompactWindow", "effort"] as const;
 
@@ -214,11 +218,8 @@ export function loadConfig(configPath: string): AismConfig {
           ) {
             problems.push(`${p}.permissionMode: 허용 값 아님 (${PERMISSION_MODES.join(", ")})`);
           }
-          if ("autoCompactWindow" in rc) {
-            const v = rc.autoCompactWindow;
-            if (!Number.isInteger(v) || (v as number) < AUTO_COMPACT_MIN || (v as number) > AUTO_COMPACT_MAX)
-              problems.push(`${p}.autoCompactWindow: ${AUTO_COMPACT_MIN}~${AUTO_COMPACT_MAX} 정수여야 함`);
-          }
+          if ("autoCompactWindow" in rc && !isValidAutoCompactWindow(rc.autoCompactWindow))
+            problems.push(`${p}.autoCompactWindow: ${AUTO_COMPACT_MIN}~${AUTO_COMPACT_MAX} 정수여야 함`);
           if ("effort" in rc && !(EFFORT_LEVELS as readonly string[]).includes(rc.effort as string)) {
             problems.push(`${p}.effort: 허용 값 아님 (${EFFORT_LEVELS.join(", ")})`);
           }
@@ -272,7 +273,7 @@ export function parseRoleParams(
     if (!("autoCompactWindow" in rv) || !("effort" in rv))
       return { ok: false, error: `roles.${role}: autoCompactWindow·effort 키 필요` };
     const acw = rv.autoCompactWindow;
-    if (acw !== null && (!Number.isInteger(acw) || (acw as number) < AUTO_COMPACT_MIN || (acw as number) > AUTO_COMPACT_MAX))
+    if (acw !== null && !isValidAutoCompactWindow(acw))
       return { ok: false, error: `roles.${role}.autoCompactWindow: ${AUTO_COMPACT_MIN}~${AUTO_COMPACT_MAX} 정수 또는 null이어야 함` };
     const eff = rv.effort;
     if (eff !== null && !(EFFORT_LEVELS as readonly string[]).includes(eff as string))
@@ -280,6 +281,17 @@ export function parseRoleParams(
     value[role] = { autoCompactWindow: acw as number | null, effort: eff as EffortLevel | null };
   }
   return { ok: true, value };
+}
+
+// 역할 파라미터 적용 — null이면 키 삭제, 아니면 값 설정. 파일 mutate 대상과 메모리 config 양쪽에 사용.
+export function applyRoleParams(
+  target: { autoCompactWindow?: unknown; effort?: unknown },
+  params: RoleParams,
+): void {
+  if (params.autoCompactWindow === null) delete target.autoCompactWindow;
+  else target.autoCompactWindow = params.autoCompactWindow;
+  if (params.effort === null) delete target.effort;
+  else target.effort = params.effort;
 }
 
 // 설정 파일 갱신 (M3 §3 D) — 읽기 → mutate → 2칸 들여쓰기·원본 줄바꿈으로 임시 파일 → (validate면) loadConfig로 검증 → rename.
