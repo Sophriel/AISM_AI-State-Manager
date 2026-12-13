@@ -28,7 +28,7 @@ npm start      # 빌드 산출물 실행 (node server/dist/index.js)
 | `server/` | Fastify 서버 (TypeScript). `src/`에 config·artifacts·machine·store·sessions·launcher·orchestrator·notify·toast·ui·projects·open-ui·open-ui-main·index |
 | `web/` | React + Vite UI. `src/`에 App·api·components(TaskCard·Timeline·ProjectForm) |
 | `hooks/stop.js` | Stop 훅 — 세션 Stop 시 서버 `/hook/stop`에 long-poll |
-| `roles/` | 범용 역할 프롬프트 (`_workflow.md`, `planner.md`, `verifier.md`, `coder.md`) |
+| `roles/` | 범용 역할 프롬프트 (`_workflow.md`, `planner.md`, `verifier.md`, `coder.md`), `roles/settings/<role>.json` 역할별 권한(allow/ask/deny) |
 | `scripts/` | `start_server.bat`·`open_ui.bat`(실행), `launch_session.bat`(세션 창), `write-*-bat*.cjs`(CRLF 재생성), `toast.ps1`(Windows 토스트) |
 | `.claude/roles/` | 역할 세션 시스템 프롬프트 원본. `_workflow.md`가 공통 규약 |
 | `.claude/plans/` | 작업별 플랜 폴더 (git 제외) |
