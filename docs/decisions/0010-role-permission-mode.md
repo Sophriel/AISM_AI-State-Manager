@@ -1,6 +1,6 @@
 # 0010. 역할별 권한 모드는 설정의 permissionMode로
 
-- 상태: 확정
+- 상태: 확정 (결정 2의 "settings.json에 permissions 키를 두지 않는다"는 0029로 대체 — 권한 모드는 계속 CLI)
 - 날짜: 2026-11-14
 - 출처: M1-polish plan-v3 (§C)
 

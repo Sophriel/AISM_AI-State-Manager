@@ -57,6 +57,7 @@
 | S-8 | **세션 파킹**: 상대 세션이 일하는 동안 Stop 훅 안에서 대기, 지시가 생기면 풀어줌; PASS 후 VERIFIER도 파킹 대기(ADR 0026) | P0 | 완료 (M1) |
 | S-9 | 파킹 대안: 세션을 멈추게 두고 `claude --resume <session_id> "지시"`로 새 창에서 이어 붙이기 — 끊긴 세션은 이어서 띄우기 또는 다시 띄우기(ADR 0011, 0013); 작업 중으로 보이는 세션도 확인 후 다시 띄우기·이어서 띄우기(ADR 0016); idle VERIFIER·CODER에 다음 지시가 생기면 자동으로 이어서 띄우기(ADR 0026) | P1 | 완료 (M2) |
 | S-6 | 헤드리스 모드 (`claude -p`) 선택 실행 | P2 | 제안 |
+| S-10 | 역할별 권한 파일 — `roles/settings/<role>.json`(Claude Code settings 형식)을 세션 settings.json에 합침; 보호 경로 deny도 settings.json으로 (ADR 0029) | P1 | 완료 |
 
 ## 4. GUI
 
