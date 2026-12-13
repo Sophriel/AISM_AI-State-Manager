@@ -79,6 +79,13 @@ If something must be decided by the user (product intent, trade-off with no clea
 2. Set Status: NEEDS_DECISION and end your turn.
 The orchestrator notifies the user, who will discuss it with you in this same session. After the user decides, move the item to `## 결정 기록` in the same file, set Status: IN_REVIEW and end your turn.
 
+## Shell commands (all roles)
+
+Each Bash call is checked against the session's permission rules piece by piece; a command that does not match a rule stops the session for approval.
+- Your working directory is already the project root. Run commands from it with relative paths. Do not prefix commands with `cd <project root> &&` or use `git -C <path>`.
+- Prefer one command per Bash call. Do not chain unrelated commands with `;`, `&&` or `||`, and do not add `echo` separators between them.
+- To read or search files, use the Read, Grep and Glob tools instead of `cat`, `sed` or `find`.
+
 ## Session start (all roles)
 
 1. If the first message is `AISM task: <folder>`, that folder under the plans root is your task (sent by the AISM orchestrator). If the first message is `AISM resume: <folder>`, you are continuing your earlier conversation in a new window: re-read the latest files of that folder and continue your role's next step; do not start over. If your AISM context header has a "First instruction:" line, do that instruction as your first step of this session (after reading the task folder). It applies only once, at session start. Otherwise, if the user did not name the task, list the plans root and ask which one — or, for PLANNER, wait for the user to describe a new task. Do not guess.
