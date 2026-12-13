@@ -97,9 +97,10 @@ describe("launchSession", () => {
     expect(prompt).toContain(`Plans root: ${toSlash(path.join(projectRoot, ".claude/plans"))}`);
     expect(prompt).toContain("Task folder: 261111-alpha");
 
-    // settings.json — Stop 훅만(경로 /), permissions 없음 (T5: 권한 모드는 args --permission-mode).
+    // settings.json — 역할 파일 없음 → 보호 경로 deny + Stop 훅(경로 /) (ADR 0029). 권한 모드는 args --permission-mode.
     const settings = JSON.parse(fs.readFileSync(path.join(dir, "settings.json"), "utf8"));
-    expect("permissions" in settings).toBe(false);
+    expect(settings.permissions).toEqual({ deny: [`Edit(${config.projects.EWE.protectedPaths[0]})`] });
+    expect("defaultMode" in settings.permissions).toBe(false);
     expect(settings.hooks.Stop[0].hooks[0]).toEqual({
       type: "command",
       command: "node",
@@ -118,16 +119,15 @@ describe("launchSession", () => {
     expect(envBat).toContain(`set "AISM_SESSION_KEY=${sessionKey}"`);
     expect(envBat).toContain(`cd /d "${projectRoot}"`); // 공백 경로 따옴표
 
-    // args.txt — 한 줄, 백슬래시 경로, permission-mode, disallowedTools(Edit만), name, 초기 프롬프트.
+    // args.txt — 한 줄, 백슬래시 경로, permission-mode, name, 초기 프롬프트. 보호 경로는 settings.json으로 (ADR 0029).
     const argsTxt = fs.readFileSync(path.join(dir, "args.txt"), "utf8");
     expect(argsTxt.trimEnd()).toBe(
       `--append-system-prompt-file "${toWin(path.join(dir, "prompt.md"))}" ` +
         `--settings "${toWin(path.join(dir, "settings.json"))}" ` +
         `--permission-mode auto ` +
-        `--disallowedTools "Edit(${config.projects.EWE.protectedPaths[0]})" ` +
         `--name "AISM PLANNER 261111-alpha" "AISM task: 261111-alpha"`,
     );
-    expect(argsTxt).not.toContain("Write(");
+    expect(argsTxt).not.toContain("--disallowedTools");
 
     // spawn 인자 — 창 제목 AISM · <project>/<folder|new> · <ROLE>.
     expect(spawnCall?.cmd).toBe("wt.exe");
@@ -226,7 +226,7 @@ describe("launchSession", () => {
     });
   });
 
-  it("CODER — args에 --disallowedTools 없음, --name AISM CODER <folder>, 첫 프롬프트 AISM task", () => {
+  it("CODER — 보호 경로 deny 없음, --name AISM CODER <folder>, 첫 프롬프트 AISM task", () => {
     const config = makeConfig();
     const { dir } = launchSession({
       config,
@@ -243,6 +243,8 @@ describe("launchSession", () => {
     const argsTxt = fs.readFileSync(path.join(dir, "args.txt"), "utf8");
     expect(argsTxt).not.toContain("--disallowedTools");
     expect(argsTxt).toContain('--name "AISM CODER 261111-alpha"');
+    const settings = JSON.parse(fs.readFileSync(path.join(dir, "settings.json"), "utf8"));
+    expect("permissions" in settings).toBe(false);
     expect(argsTxt).toContain('"AISM task: 261111-alpha"');
   });
 
@@ -410,5 +412,84 @@ describe("launchSession", () => {
     });
     const prompt2 = fs.readFileSync(path.join(dir2, "prompt.md"), "utf8");
     expect(prompt2).not.toContain("First instruction:");
+  });
+
+  it("역할 권한 파일 — 내용 유지 + 보호 경로 deny·Stop 훅은 뒤에 추가 (ADR 0029)", () => {
+    const config = makeConfig();
+    const userStop = { hooks: [{ type: "command", command: "echo", args: ["user"] }] };
+    fs.mkdirSync(path.join(aismRoot, "roles", "settings"), { recursive: true });
+    fs.writeFileSync(
+      path.join(aismRoot, "roles", "settings", "verifier.json"),
+      JSON.stringify({
+        permissions: { allow: ["Bash(git status)"], deny: ["Bash(git push *)"], ask: ["WebFetch"] },
+        hooks: { Stop: [userStop], PreToolUse: [] },
+        env: { FOO: "1" },
+      }),
+    );
+    const { dir } = launchSession({
+      config,
+      project: "EWE",
+      role: "verifier",
+      folder: "261111-alpha",
+      aismRoot,
+      task: null,
+      spawn: () => {},
+      now: NOW,
+      hex: "3344",
+    });
+    const settings = JSON.parse(fs.readFileSync(path.join(dir, "settings.json"), "utf8"));
+    expect(settings.permissions).toEqual({
+      allow: ["Bash(git status)"],
+      deny: ["Bash(git push *)", `Edit(${config.projects.EWE.protectedPaths[0]})`],
+      ask: ["WebFetch"],
+    });
+    expect(settings.env).toEqual({ FOO: "1" });
+    expect(settings.hooks.PreToolUse).toEqual([]);
+    expect(settings.hooks.Stop).toHaveLength(2);
+    expect(settings.hooks.Stop[0]).toEqual(userStop);
+    expect(settings.hooks.Stop[1].hooks[0].args).toEqual([`${toSlash(aismRoot)}/hooks/stop.js`]);
+    // 권한 모드는 여전히 args (ADR 0010).
+    expect(fs.readFileSync(path.join(dir, "args.txt"), "utf8")).toContain("--permission-mode acceptEdits");
+  });
+
+  it("역할 권한 파일 — CODER는 파일 내용 그대로 (보호 경로 deny 추가 안 함)", () => {
+    const config = makeConfig();
+    fs.mkdirSync(path.join(aismRoot, "roles", "settings"), { recursive: true });
+    fs.writeFileSync(
+      path.join(aismRoot, "roles", "settings", "coder.json"),
+      JSON.stringify({ permissions: { allow: ["Bash"], deny: ["Bash(git push *)"] } }),
+    );
+    const { dir } = launchSession({
+      config,
+      project: "EWE",
+      role: "coder",
+      folder: null,
+      aismRoot,
+      task: null,
+      spawn: () => {},
+      now: NOW,
+      hex: "5566",
+    });
+    const settings = JSON.parse(fs.readFileSync(path.join(dir, "settings.json"), "utf8"));
+    expect(settings.permissions).toEqual({ allow: ["Bash"], deny: ["Bash(git push *)"] });
+  });
+
+  it("역할 권한 파일 — JSON 파싱 실패 시 파일 경로를 담은 오류", () => {
+    const config = makeConfig();
+    fs.mkdirSync(path.join(aismRoot, "roles", "settings"), { recursive: true });
+    fs.writeFileSync(path.join(aismRoot, "roles", "settings", "planner.json"), "{ not json");
+    expect(() =>
+      launchSession({
+        config,
+        project: "EWE",
+        role: "planner",
+        folder: null,
+        aismRoot,
+        task: null,
+        spawn: () => {},
+        now: NOW,
+        hex: "7788",
+      }),
+    ).toThrow(/역할 권한 파일 JSON 파싱 실패: .*planner\.json/);
   });
 });

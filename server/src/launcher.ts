@@ -40,6 +40,66 @@ function makeSessionKey(role: Role, now: Date, hex: string): string {
   return `${role}-${ts}-${hex}`;
 }
 
+// 역할 권한 파일 경로 — Claude Code settings 형식 그대로 (ADR 0029). 없으면 빈 설정.
+export function roleSettingsPath(aismRoot: string, role: Role): string {
+  return path.join(aismRoot, "roles", "settings", `${role}.json`);
+}
+
+const isPlainObj = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+// 세션 settings.json 생성 — 역할 파일을 바탕으로 보호 경로 deny와 AISM Stop 훅을 덧붙인다.
+// 역할 파일의 deny·hooks는 유지하고 뒤에 추가만 한다 (사용자 규칙을 덮어쓰지 않음).
+export function buildRoleSettings(args: {
+  aismRoot: string;
+  role: Role;
+  protectedPaths: string[];
+  hookTimeoutSec: number;
+}): Record<string, unknown> {
+  const file = roleSettingsPath(args.aismRoot, args.role);
+  let base: Record<string, unknown> = {};
+  if (fs.existsSync(file)) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+    } catch (e) {
+      throw new Error(`역할 권한 파일 JSON 파싱 실패: ${file} (${(e as Error).message})`);
+    }
+    if (!isPlainObj(parsed)) throw new Error(`역할 권한 파일은 객체여야 함: ${file}`);
+    base = parsed;
+  }
+  const settings: Record<string, unknown> = { ...base };
+
+  // permissions.deny += Edit(<보호 경로>)
+  if (args.protectedPaths.length > 0) {
+    const perms = isPlainObj(base.permissions) ? { ...base.permissions } : {};
+    const deny = Array.isArray(perms.deny) ? [...(perms.deny as unknown[])] : [];
+    for (const p of args.protectedPaths) {
+      const rule = `Edit(${p})`;
+      if (!deny.includes(rule)) deny.push(rule);
+    }
+    perms.deny = deny;
+    settings.permissions = perms;
+  }
+
+  // hooks.Stop += AISM Stop 훅
+  const hooks = isPlainObj(base.hooks) ? { ...base.hooks } : {};
+  const stop = Array.isArray(hooks.Stop) ? [...(hooks.Stop as unknown[])] : [];
+  stop.push({
+    hooks: [
+      {
+        type: "command",
+        command: "node",
+        args: [`${toSlash(args.aismRoot)}/hooks/stop.js`],
+        timeout: args.hookTimeoutSec,
+      },
+    ],
+  });
+  hooks.Stop = stop;
+  settings.hooks = hooks;
+  return settings;
+}
+
 export function launchSession(opts: LaunchOptions): { sessionKey: string; dir: string } {
   const { config, project, role, folder, aismRoot } = opts;
   const now = opts.now ?? new Date();
@@ -80,23 +140,14 @@ export function launchSession(opts: LaunchOptions): { sessionKey: string; dir: s
   promptParts.push(header);
   fs.writeFileSync(path.join(dir, "prompt.md"), promptParts.join("\n\n") + "\n");
 
-  // settings.json — Stop 훅만 (권한 모드는 args의 --permission-mode로 전달, T5). 경로는 /로.
-  const settings = {
-    hooks: {
-      Stop: [
-        {
-          hooks: [
-            {
-              type: "command",
-              command: "node",
-              args: [`${toSlash(aismRoot)}/hooks/stop.js`],
-              timeout: config.hookTimeoutSec,
-            },
-          ],
-        },
-      ],
-    },
-  };
+  // settings.json — 역할 권한 파일(roles/settings/<role>.json) + 보호 경로 deny + AISM Stop 훅 (ADR 0029).
+  // 권한 모드만 args의 --permission-mode로 전달 (ADR 0010). 경로는 /로.
+  const settings = buildRoleSettings({
+    aismRoot,
+    role,
+    protectedPaths: role !== "coder" ? projectCfg.protectedPaths : [], // 보호 경로 — CODER에는 적용하지 않는다 (M2 §3 A).
+    hookTimeoutSec: config.hookTimeoutSec,
+  });
   fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify(settings, null, 2) + "\n");
 
   // env.bat (CRLF) — 관리 변수 비움 → 역할 엔드포인트 묶음 → 역할 값(autoCompactWindow·effort) → AISM_PORT·AISM_SESSION_KEY → cd /d.
@@ -110,17 +161,11 @@ export function launchSession(opts: LaunchOptions): { sessionKey: string; dir: s
   envLines.push(`cd /d "${projectCfg.root}"`);
   fs.writeFileSync(path.join(dir, "env.bat"), envLines.join("\r\n") + "\r\n");
 
-  // args.txt (한 줄, ASCII) — prompt·settings·permission-mode·protectedPaths·name·(folder 있으면) 초기 프롬프트.
+  // args.txt (한 줄, ASCII) — prompt·settings·permission-mode·name·(folder 있으면) 초기 프롬프트.
   const argsParts: string[] = [];
   argsParts.push(`--append-system-prompt-file "${toWin(path.join(dir, "prompt.md"))}"`);
   argsParts.push(`--settings "${toWin(path.join(dir, "settings.json"))}"`);
   argsParts.push(`--permission-mode ${roleCfg.permissionMode ?? "acceptEdits"}`);
-  // 보호 경로 — CODER에는 적용하지 않는다 (M2 §3 A).
-  if (role !== "coder") {
-    for (const p of projectCfg.protectedPaths) {
-      argsParts.push(`--disallowedTools "Edit(${p})"`);
-    }
-  }
   argsParts.push(`--name "AISM ${role.toUpperCase()} ${folder ?? "new"}"`);
   if (opts.resumeSessionId) {
     argsParts.push(`--resume ${opts.resumeSessionId}`);
