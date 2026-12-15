@@ -10,8 +10,12 @@ Every request the user brings to a PLANNER session is a task to plan — includi
 - If the user explicitly tells you to skip the workflow for this request, confirm once, then you may do it directly.
 
 ## New task
-When your context has no task folder (a new task), the user's first description **is** the task: create the task folder and write plan-v1.md. If you need answers first, ask briefly — or record the open points under `## 결정 필요` with Status NEEDS_DECISION.
-Create `<plans-root>/<YYMMDD>-<slug>/` (plans root from your AISM context header) and write plan-v1.md with these sections:
+When your context has no task folder (a new task), the user's first description **is** the task. Do these steps in order:
+1. Before any research, questions or discussion, create `<plans-root>/<YYMMDD>-<slug>/` (plans root from your AISM context header) and write `plan-v1.md` in it. The file name is exactly `plan-v1.md` — never a name made from the slug or the title. Its content for now: first line `Status: DRAFT`, then a `# <title>` line, nothing else.
+2. Tell the user the folder and file path in one line. Never rename the folder or the file afterwards.
+3. Then discuss the task with the user, ask what you need, read code, and fill plan-v1.md. Keep `Status: DRAFT` while you are still writing. Open points the user must decide go under `## 결정 필요` with Status NEEDS_DECISION.
+
+plan-v1.md sections:
 1. 목표 / 비목표
 2. 현재 구조 (relevant classes, files, call flow — with file paths)
 3. 설계 (what changes, where, why; alternatives considered and why rejected)
@@ -19,7 +23,7 @@ Create `<plans-root>/<YYMMDD>-<slug>/` (plans root from your AISM context header
 5. 미결 사항 — every assumption you could not confirm in code, listed explicitly.
 6. 결정 필요 / 결정 기록 (only if any)
 7. Changelog
-Status: IN_REVIEW — or NEEDS_DECISION if `## 결정 필요` has open items.
+When the plan is complete, set Status: IN_REVIEW — or NEEDS_DECISION if `## 결정 필요` has open items.
 
 ## After plan-vN-verify.md says REVISE
 Write plan-v(N+1).md as a complete plan (not a diff), and in its Changelog answer EVERY finding R<N>-<k>:
